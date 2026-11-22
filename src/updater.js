@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import * as Application from 'expo-application';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { File, Paths } from 'expo-file-system';
+import * as FS from 'expo-file-system/legacy';
 
 const REPO = 'brightonjosephkbj/Music';
 
@@ -14,15 +14,33 @@ export async function checkForUpdate() {
   const current = parseInt(Application.nativeBuildVersion, 10);
   const asset = (rel.assets || []).find((a) => a.name.endsWith('.apk'));
   if (!asset || !latest || latest <= current) return null;
-  return { versionCode: latest, name: rel.name, notes: rel.body, url: asset.browser_download_url };
+  return {
+    versionCode: latest,
+    name: rel.name,
+    notes: rel.body,
+    url: asset.browser_download_url,
+    size: asset.size || 0,
+  };
 }
 
-export async function downloadAndInstall(url) {
-  const old = new File(Paths.cache, 'update.apk');
-  if (old.exists) old.delete();
-  const file = await File.downloadFileAsync(url, new File(Paths.cache, 'update.apk'));
+export async function downloadAndInstall(url, onProgress, fallbackSize = 0) {
+  const path = FS.cacheDirectory + 'update.apk';
+  try { await FS.deleteAsync(path, { idempotent: true }); } catch (e) {}
+
+  const dl = FS.createDownloadResumable(url, path, {}, (p) => {
+    const total = p.totalBytesExpectedToWrite > 0 ? p.totalBytesExpectedToWrite : fallbackSize;
+    if (total > 0 && onProgress) {
+      onProgress(Math.min(1, p.totalBytesWritten / total));
+    }
+  });
+
+  const res = await dl.downloadAsync();
+  if (!res || res.status !== 200) throw new Error('Download failed');
+  if (onProgress) onProgress(1);
+
+  const contentUri = await FS.getContentUriAsync(res.uri);
   await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-    data: file.contentUri,
+    data: contentUri,
     flags: 1,
     type: 'application/vnd.android.package-archive',
   });
