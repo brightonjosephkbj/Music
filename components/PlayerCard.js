@@ -29,6 +29,12 @@ import { fetchLyrics, activeLyricIndex, saveLyrics } from "../services/lyricsCli
 import LyricsFallback from "./LyricsFallback";
 import ConfigureAudioScreen from "../screens/ConfigureAudioScreen";
 import { trackKey } from "../data/audioSettings";
+import {
+  EQUALIZER_PRESETS,
+  loadEqualizerSettings,
+  subscribeEqualizerSettings,
+  loadCustomPresets,
+} from "../equalizerSettings";
 
 const API_BASE = "https://gateway-b0tx.onrender.com";
 const CARD_TABS = ["Up next", "Lyrics", "Related"];
@@ -95,6 +101,21 @@ export default function PlayerCard({
   onClearQueue,
 }) {
   const [equalizerVisible, setEqualizerVisible] = useState(false);
+  const [eqLabel, setEqLabel] = useState("");
+  useEffect(() => {
+    let alive = true;
+    const label = async (st) => {
+      if (!st || !st.enabled) { if (alive) setEqLabel(""); return; }
+      const all = { ...EQUALIZER_PRESETS, ...(await loadCustomPresets()) };
+      const hit = Object.keys(all).find(
+        (n) => all[n].bass === st.bass && all[n].levels.every((v, i) => v === st.levels[i])
+      );
+      if (alive) setEqLabel(hit === "Normal" ? "" : hit || "Custom");
+    };
+    loadEqualizerSettings().then(label);
+    const unsub = subscribeEqualizerSettings(label);
+    return () => { alive = false; unsub(); };
+  }, [equalizerVisible]);
   const openPlaylistPicker = async () => {
     const list = await getPlaylists();
     setPlaylists(list || []);
@@ -732,6 +753,11 @@ export default function PlayerCard({
           <View style={{ flex: 1 }}>
             <Text style={styles.trackTitle} numberOfLines={1}>{track?.title}</Text>
             <Text style={styles.trackArtist} numberOfLines={1}>{track?.artist}</Text>
+            {!!eqLabel && (
+              <TouchableOpacity onPress={() => setEqualizerVisible(true)} style={styles.eqChip}>
+                <Text style={styles.eqChipTxt}>EQ: {eqLabel}</Text>
+              </TouchableOpacity>
+            )}
           </View>
           {isStored ? (
             <TouchableOpacity
@@ -1206,6 +1232,8 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   trackTitle: { color: C.ink, fontSize: 26, fontWeight: "800", letterSpacing: -0.4 },
   trackArtist: { color: C.muted, fontSize: 15, marginTop: 3 },
+  eqChip: { alignSelf: "flex-start", marginTop: 8, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: C.chip, borderWidth: 1, borderColor: C.line },
+  eqChipTxt: { color: C.accentText, fontSize: 11, fontWeight: "700" },
   lyricPeek: { color: C.accentText, fontSize: 13, fontWeight: "700", marginTop: 6 },
 
   waveTrack: {

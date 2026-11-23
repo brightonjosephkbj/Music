@@ -12,14 +12,17 @@ import {
   ActivityIndicator,
   RefreshControl,
   Image,
+  AppState,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import ActionTilesRow from "../components/home/HomeActionTiles";
 import ContinueListeningCard from "../components/home/HomeContinueListening";
 import { PlaylistsRow, SimilarRow, RecentlyAddedRow, PodcastsRow } from "../components/home/HomeDiscoveryRows";
 import TrendingRow from "../components/home/HomeTrendingRow";
+import HomeSkeletonRow from "../components/home/HomeSkeletonRow";
 import HeroCard, { buildHeroSlides } from "../components/home/HomeHeroCard";
 import useHeroMix from "../hooks/useHeroMix";
+import usePopularSlide from "../hooks/usePopularSlide";
 import useAnnouncementSlide from "../hooks/useAnnouncementSlide";
 import useSharedSongSlide from "../hooks/useSharedSongSlide";
 import { useDownloads as useShareDownloads } from "../context/DownloadsContext";
@@ -97,9 +100,11 @@ export default function HomeScreen({
   const [loadingMore, setLoadingMore] = useState(false);
   const [displayName, setDisplayName] = useState(null);
   const mixSlide = useHeroMix(onTrackPress);
+  const popularSlide = usePopularSlide(onTrackPress);
   const adsOn = useAdsEnabled();
   const adSlide = {
     key: "ad",
+    ad: true,
     label: "SPONSORED",
     title: "Your ad could be here",
     tagline: "Support Obsidian",
@@ -221,6 +226,86 @@ export default function HomeScreen({
 
   const [shareItems, setShareItems] = useState([]);
   const [shareUserId, setShareUserId] = useState(null);
+
+  // ---- Live share inbox: poll, pulse the badge, slide-down banner ----
+  const shareItemsRef = useRef([]);
+  shareItemsRef.current = shareItems;
+  const knownShareIds = useRef(null);
+  const bannerTimer = useRef(null);
+  const [shareBanner, setShareBanner] = useState(null);
+  const bannerY = useRef(new Animated.Value(-140)).current;
+  const badgePulse = useRef(new Animated.Value(1)).current;
+
+  const hideBanner = () => {
+    if (bannerTimer.current) clearTimeout(bannerTimer.current);
+    Animated.timing(bannerY, { toValue: -140, duration: 220, useNativeDriver: true }).start(() =>
+      setShareBanner(null)
+    );
+  };
+
+  useEffect(() => {
+    if (!shareUserId) return;
+    let alive = true;
+    if (knownShareIds.current === null) {
+      knownShareIds.current = new Set(shareItemsRef.current.map((x) => x.id));
+    }
+
+    const showBanner = (fresh) => {
+      const first = fresh[0];
+      const meta = first.item_meta || {};
+      const who = first.from_username || "Someone";
+      const text =
+        fresh.length > 1
+          ? fresh.length + " new shares from your friends"
+          : who + " sent you " + (meta.title || "something");
+      setShareBanner({ text });
+      bannerY.setValue(-140);
+      Animated.spring(bannerY, { toValue: 0, useNativeDriver: true, bounciness: 6 }).start();
+      if (bannerTimer.current) clearTimeout(bannerTimer.current);
+      bannerTimer.current = setTimeout(hideBanner, 5000);
+    };
+
+    const poll = async () => {
+      try {
+        const list = await getShareInbox(shareUserId, { unseenOnly: true, app: "music" });
+        if (!alive) return;
+        const known = knownShareIds.current;
+        const fresh = list.filter((x) => !known.has(x.id));
+        list.forEach((x) => known.add(x.id));
+        setShareItems(list);
+        setUnseenShareCount(list.length);
+        if (fresh.length) showBanner(fresh);
+      } catch (e) {
+        // non-critical
+      }
+    };
+
+    const timer = setInterval(poll, 30000);
+    const sub = AppState.addEventListener("change", (st) => {
+      if (st === "active") poll();
+    });
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [shareUserId]);
+
+  useEffect(() => {
+    if (unseenShareCount > 0) {
+      const loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(badgePulse, { toValue: 1.35, duration: 600, useNativeDriver: true }),
+          Animated.timing(badgePulse, { toValue: 1, duration: 600, useNativeDriver: true }),
+        ])
+      );
+      loop.start();
+      return () => {
+        loop.stop();
+        badgePulse.setValue(1);
+      };
+    }
+  }, [unseenShareCount > 0]);
   const shareDl = useShareDownloads();
   const sharedSlide = useSharedSongSlide({
     items: shareItems,
@@ -305,9 +390,9 @@ export default function HomeScreen({
             <TouchableOpacity style={styles.iconButton} onPress={onInboxPress}>
               <Ionicons name="mail-outline" size={16} color="#fff" />
               {unseenShareCount > 0 && (
-                <View style={styles.inboxBadge}>
+                <Animated.View style={[styles.inboxBadge, { transform: [{ scale: badgePulse }] }]}>
                   <Text style={styles.inboxBadgeText}>{unseenShareCount > 9 ? "9+" : unseenShareCount}</Text>
-                </View>
+                </Animated.View>
               )}
             </TouchableOpacity>
             <TouchableOpacity style={styles.iconButton} onPress={onRecentPress}>
@@ -331,7 +416,7 @@ export default function HomeScreen({
 
         {/* ---------- Hero card: swipeable featured slides ---------- */}
         {!loading && !error && (
-          <HeroCard slides={[...(annSlide ? [annSlide] : []), ...(sharedSlide ? [sharedSlide] : []), ...buildHeroSlides(tracks, onTrackPress), ...(mixSlide ? [mixSlide] : []), ...(adsOn ? [adSlide] : [])]} />
+          <HeroCard slides={[...(annSlide ? [annSlide] : []), ...(sharedSlide ? [sharedSlide] : []), ...buildHeroSlides(tracks, onTrackPress), ...(mixSlide ? [mixSlide] : []), ...(popularSlide ? [popularSlide] : []), ...(adsOn ? [adSlide] : [])]} />
         )}
 
         {/* ---------- Action tiles: Paste Link / Downloads / AI Music ---------- */}
@@ -349,7 +434,7 @@ export default function HomeScreen({
 
         {/* ---------- Made For You: dynamic mixes from listening history ---------- */}
 
-        {loading && <ActivityIndicator color="#fff" style={{ marginTop: 20 }} />}
+        {loading && <HomeSkeletonRow />}
 
         {!loading && error && (
           <View style={styles.errorBox}>
@@ -386,6 +471,22 @@ export default function HomeScreen({
 
         <Text style={styles.hint}>Swipe left anywhere to open the drawer</Text>
       </ScrollView>
+
+      {shareBanner && (
+        <Animated.View style={[styles.shareBanner, { transform: [{ translateY: bannerY }] }]}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={{ flexDirection: "row", alignItems: "center" }}
+            onPress={() => {
+              hideBanner();
+              if (onInboxPress) onInboxPress();
+            }}
+          >
+            <Ionicons name="musical-notes" size={18} color="#fff" />
+            <Text numberOfLines={2} style={styles.shareBannerText}>{shareBanner.text}</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
 
       {/* ---------- Backdrop: tap outside the open drawer to close it ---------- */}
       {drawerOpen && <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={closeDrawer} />}
@@ -461,6 +562,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   inboxBadgeText: { color: "#fff", fontSize: 9, fontWeight: "700" },
+  shareBanner: {
+    position: "absolute",
+    top: TOP_PAD - 10,
+    left: 16,
+    right: 16,
+    zIndex: 50,
+    elevation: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "rgba(30,28,40,0.96)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+  },
+  shareBannerText: { color: "#fff", fontSize: 13, fontWeight: "600", marginLeft: 10, flex: 1 },
 
   sectionTitle: { color: "#fff", fontSize: 17, fontWeight: "700", marginBottom: 12, marginTop: 4 },
 

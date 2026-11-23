@@ -9,10 +9,10 @@ import {
   Image,
   TextInput,
   TouchableOpacity,
+  Alert,
   ActivityIndicator,
   Modal,
   Pressable,
-  Alert,
 } from "react-native";
 import { BlurView } from "expo-blur";
 import HomeBackground from "../components/home/HomeBackground";
@@ -22,6 +22,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { finalizeDownload } from "../services/mediaConvert";
 import { getDownloads, saveDownloads, addDownloadEntry } from "../data/libraryStorage";
 import { useDownloads } from "../context/DownloadsContext";
+import { playNext, addToQueue } from "../services/queueBridge";
 import useSuggestions from "../hooks/useSuggestions";
 
 import { authedHeaders } from "../services/apiClient";
@@ -695,6 +696,13 @@ export default function SearchScreen({ onTrackPress }) {
         key={key}
         style={styles.glassCard}
         onPress={() => onTrackPress && onTrackPress(track)}
+        onLongPress={() => {
+          Alert.alert(track.title || "Track", "Queue", [
+            { text: "Play Next", onPress: () => playNext(track) },
+            { text: "Add to Queue", onPress: () => addToQueue(track) },
+            { text: "Cancel", style: "cancel" },
+          ]);
+        }}
       >
         <Image source={track.artwork ? { uri: track.artwork } : undefined} style={styles.rowArt} />
         <View style={styles.rowTextWrap}>

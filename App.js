@@ -396,6 +396,10 @@ export default function App() {
       playNext(track);
       return;
     }
+    if (sourceQueue && sourceQueue.addToQueue) {
+      addToQueue(track);
+      return;
+    }
     priorityKeysRef.current = []; // a fresh list was started
     const nextQueue = sourceQueue && sourceQueue.length ? sourceQueue : [track];
     const idx = nextQueue.findIndex(

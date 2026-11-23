@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 export const START_IO_APP_ID = '210265100';
-export const START_IO_TEST_MODE = true; // set to false when ready for live ads
+export const START_IO_TEST_MODE = false; // set to false when ready for live ads
 
 let sdk;
 // Returns the Start.io module, or null if this build has no native ad code.

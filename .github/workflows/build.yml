@@ -240,7 +240,7 @@ jobs:
         run: |
           ./gradlew assembleRelease \
             -x lintVitalAnalyzeRelease \
-            -PreactNativeArchitectures=arm64-v8a \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
             --stacktrace
 
       - name: Verify APK signature and certificate

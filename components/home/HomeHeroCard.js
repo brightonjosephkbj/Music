@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
+import { initAds, getStartIo } from "../../src/ads";
 
 const CARD_W = Dimensions.get("window").width - 40; // HomeScreen has 20px side padding
 const CARD_H = Math.max(210, Math.round(CARD_W * 0.62));
@@ -36,8 +37,38 @@ export function buildHeroSlides(tracks, onTrackPress) {
   return slides;
 }
 
+function AdSlide({ s, ready, onLoaded }) {
+  useEffect(() => { initAds(); }, []);
+  const sdk = getStartIo();
+  const Banner = sdk && sdk.StartIoBannerAd;
+  if (!Banner) return null;
+  return (
+    <View style={[styles.slide, !ready && { width: 0, overflow: "hidden" }]}>
+      <LinearGradient
+        colors={s.colors}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={styles.adCol}>
+        <Text style={styles.label}>{s.label}</Text>
+        <View style={{ marginTop: 12 }}>
+          <Banner
+            adTag="hero"
+            onReceiveAd={onLoaded}
+            style={{ width: 320, height: 50 }}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export default function HeroCard({ slides = [] }) {
   const [index, setIndex] = useState(0);
+  const [adReady, setAdReady] = useState(false);
+  const hasAd = slides.some((x) => x.ad);
+  const count = slides.length - (hasAd && !adReady ? 1 : 0);
   const scrollRef = useRef(null);
   const indexRef = useRef(0);
   const pausedRef = useRef(false);
@@ -45,16 +76,16 @@ export default function HeroCard({ slides = [] }) {
 
   // Auto-swipe, only when there is more than one slide.
   useEffect(() => {
-    if (slides.length < 2) return;
+    if (count < 2) return;
     const id = setInterval(() => {
       if (pausedRef.current) return;
-      const next = (indexRef.current + 1) % slides.length;
+      const next = (indexRef.current + 1) % count;
       scrollRef.current?.scrollTo({ x: next * CARD_W, animated: true });
       indexRef.current = next;
       setIndex(next);
     }, AUTO_MS);
     return () => clearInterval(id);
-  }, [slides.length]);
+  }, [count]);
 
   useEffect(() => () => resumeTimer.current && clearTimeout(resumeTimer.current), []);
 
@@ -90,7 +121,9 @@ export default function HeroCard({ slides = [] }) {
           scrollEventThrottle={16}
           nestedScrollEnabled
         >
-          {slides.map((s) => (
+          {slides.map((s) => s.ad ? (
+            <AdSlide key={s.key} s={s} ready={adReady} onLoaded={() => setAdReady(true)} />
+          ) : (
             <TouchableOpacity
               key={s.key}
               activeOpacity={0.92}
@@ -147,9 +180,9 @@ export default function HeroCard({ slides = [] }) {
         </ScrollView>
       </View>
 
-      {slides.length > 1 && (
+      {count > 1 && (
         <View style={styles.dots}>
-          {slides.map((s, i) => (
+          {slides.filter((x) => !x.ad || adReady).map((s, i) => (
             <View key={s.key} style={[styles.dot, i === index && styles.dotOn]} />
           ))}
         </View>
@@ -184,6 +217,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   playTxt: { color: "#0B0A0F", fontWeight: "800", fontSize: 13 },
+  adCol: { alignItems: "center", justifyContent: "center", width: "100%", paddingHorizontal: 14 },
   dots: { flexDirection: "row", justifyContent: "center", gap: 6, marginTop: 10 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.3)" },
   dotOn: { backgroundColor: "#fff", width: 18 },

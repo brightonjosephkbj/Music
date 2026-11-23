@@ -89,18 +89,40 @@ function installGlobalErrorHandler() {
 }
 
 class Boundary extends React.Component {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
+  state = { failed: false, error: null, stack: null };
+
+  static getDerivedStateFromError(error) {
+    return {
+      failed: true,
+      error: error?.message || String(error),
+      stack: error?.stack || null,
+    };
   }
+
   componentDidCatch(error) {
+    console.error("[Obsidian Render Crash]", error);
     reportError(error, { fatal: true, source: "render" });
   }
   render() {
     if (!this.state.failed) return this.props.children;
     return (
       <View style={{ flex: 1, backgroundColor: "#0b0d12", alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <Text style={{ color: "#fff", fontSize: 18, marginBottom: 14 }}>Something went wrong</Text>
+        <Text style={{ color: "#fff", fontSize: 18, marginBottom: 14 }}>
+          Something went wrong
+        </Text>
+
+        <Text
+          selectable
+          style={{
+            color: "#ff7777",
+            fontSize: 13,
+            textAlign: "center",
+            marginBottom: 16,
+          }}
+        >
+          {this.state.error || "Unknown error"}
+        </Text>
+
         <TouchableOpacity
           onPress={() => this.setState({ failed: false })}
           style={{ backgroundColor: "#e5c97e", paddingVertical: 12, paddingHorizontal: 28, borderRadius: 24 }}

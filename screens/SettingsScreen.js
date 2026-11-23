@@ -28,6 +28,7 @@ import WidgetCustomizeScreen from "./WidgetCustomizeScreen";
 import HomeBackgroundScreen from "./HomeBackgroundScreen";
 import { NEU, Raised, Inset, NeuRow, NeuButton, RoundButton, SectionTitle } from "../components/Neu";
 import { StoragePage, TrashPage } from "../components/StoragePages";
+import SharedFolderStorageSettings from "../components/SharedFolderStorageSettings";
 import { getDiagnosticsConsent, setDiagnosticsConsent } from "../services/errorReporter";
 import DevAdsHost, { openDevAds } from "../src/DevAdsSwitch";
 
@@ -512,7 +513,12 @@ export default function SettingsScreen({ authUser, onSignOutPress, onProfileUpda
         {page === "about" && <DevAdsHost />}
         {page === "permissions" && <PermissionsPage />}
 
-        {page === "storage" && <StoragePage onOpenTrash={() => setPage("trash")} />}
+        {page === "storage" && (
+          <>
+            <SharedFolderStorageSettings />
+            <StoragePage onOpenTrash={() => setPage("trash")} />
+          </>
+        )}
         {page === "trash" && <TrashPage />}
 
         {page === "about" && (

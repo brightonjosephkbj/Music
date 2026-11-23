@@ -118,7 +118,8 @@
         }
       ],
       "./plugins/withLiveWallpaper",
-      "expo-secure-store"
+      "expo-secure-store",
+      "./plugins/fire-features"
     ],
     "runtimeVersion": "1.2.0",
     "updates": {

@@ -21,6 +21,9 @@ import {
   loadEqualizerSettings,
   saveEqualizerSettings,
   applyEqualizerPreset,
+  loadCustomPresets,
+  saveCustomPreset,
+  deleteCustomPreset,
 } from '../equalizerSettings';
 
 const ACCENT = '#FF6B6B';
@@ -46,6 +49,15 @@ export default function ConfigureAudioScreen({ trackId, trackTitle, onBack }) {
   });
 
   const eqRef = useRef(eq);
+
+  const [custom, setCustom] = useState({});
+  useEffect(() => { loadCustomPresets().then(setCustom); }, []);
+  const saveCurrent = async () => {
+    const r = await saveCustomPreset(eqRef.current);
+    if (r) setCustom(r.presets);
+  };
+  const removeCustom = async name => setCustom(await deleteCustomPreset(name));
+  const allPresets = { ...EQUALIZER_PRESETS, ...custom };
 
   useEffect(() => subscribe(() => force(n => n + 1)), []);
 
@@ -76,7 +88,9 @@ export default function ConfigureAudioScreen({ trackId, trackTitle, onBack }) {
 
   const choosePreset = async name => {
     try {
-      const settings = await applyEqualizerPreset(name);
+      const settings = custom[name]
+        ? await saveEqualizerSettings(custom[name])
+        : await applyEqualizerPreset(name);
       eqRef.current = settings;
       setEq(settings);
     } catch (error) {
@@ -188,15 +202,16 @@ export default function ConfigureAudioScreen({ trackId, trackTitle, onBack }) {
         </Text>
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 22 }}>
-          {Object.keys(EQUALIZER_PRESETS).map(name => {
+          {Object.keys(allPresets).map(name => {
             const selected =
-              eq.levels.every((v, i) => v === EQUALIZER_PRESETS[name].levels[i]) &&
-              eq.bass === EQUALIZER_PRESETS[name].bass;
+              eq.levels.every((v, i) => v === allPresets[name].levels[i]) &&
+              eq.bass === allPresets[name].bass;
 
             return (
               <TouchableOpacity
                 key={name}
                 onPress={() => choosePreset(name)}
+                onLongPress={custom[name] ? () => removeCustom(name) : undefined}
                 style={{
                   paddingHorizontal: 14,
                   paddingVertical: 9,
@@ -216,6 +231,23 @@ export default function ConfigureAudioScreen({ trackId, trackTitle, onBack }) {
               </TouchableOpacity>
             );
           })}
+
+          <TouchableOpacity
+            onPress={saveCurrent}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 9,
+              borderRadius: 20,
+              marginBottom: 8,
+              borderWidth: 1,
+              borderColor: ACCENT,
+              borderStyle: 'dashed',
+            }}
+          >
+            <Text style={{ color: ACCENT, fontSize: 12, fontWeight: '600' }}>
+              + Save current
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View
