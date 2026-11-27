@@ -1,0 +1,166 @@
+const { withAppBuildGradle, withProjectBuildGradle, withSettingsGradle } = require('@expo/config-plugins');
+
+/**
+ * Robust brace-aware helper to inject a repository into a block's `repositories` sub-block.
+ * If `repositories` block is missing inside the target block, it creates one with default repos + cefrium.
+ * Scoped check is used so that each target block is checked independently.
+ */
+function injectIntoRepositories(contents, blockName, repoString, defaultRepos = []) {
+  const blockRegex = new RegExp(`\\b${blockName}\\s*\\{`, 's');
+  const match = contents.match(blockRegex);
+  if (!match) return contents;
+
+  const startIndex = match.index + match[0].length;
+  let braceCount = 1;
+  let idx = startIndex;
+
+  while (idx < contents.length && braceCount > 0) {
+    if (contents[idx] === '{') braceCount++;
+    else if (contents[idx] === '}') braceCount--;
+    idx++;
+  }
+
+  if (braceCount !== 0) return contents;
+
+  const outerBody = contents.substring(startIndex, idx - 1);
+  const repoMatch = outerBody.match(/\brepositories\s*\{/);
+
+  if (repoMatch) {
+    const repoStartIndex = startIndex + repoMatch.index + repoMatch[0].length;
+    let repoBraceCount = 1;
+    let repoIdx = repoStartIndex;
+
+    while (repoIdx < contents.length && repoBraceCount > 0) {
+      if (contents[repoIdx] === '{') repoBraceCount++;
+      else if (contents[repoIdx] === '}') repoBraceCount--;
+      repoIdx++;
+    }
+
+    if (repoBraceCount !== 0) return contents;
+
+    const innerRepoBody = contents.substring(repoStartIndex, repoIdx - 1);
+    if (innerRepoBody.includes("maven.cefrium.com")) {
+      return contents;
+    }
+
+    const updatedRepoBody = `${innerRepoBody.trimEnd()}\n        ${repoString}\n    `;
+    return contents.substring(0, repoStartIndex) + updatedRepoBody + contents.substring(repoIdx - 1);
+  } else {
+    // repositories block missing inside blockName, insert it right after blockName {
+    const reposList = defaultRepos.length > 0
+      ? defaultRepos.map(r => `        ${r}`).join('\n') + `\n        ${repoString}`
+      : `        ${repoString}`;
+    const newRepoBlock = `\n    repositories {\n${reposList}\n    }\n`;
+    return contents.substring(0, startIndex) + newRepoBlock + contents.substring(startIndex, idx - 1) + contents.substring(idx - 1);
+  }
+}
+
+function withCefriumAndroid(config) {
+  // 1. Configure settings.gradle for pluginManagement and dependencyResolutionManagement repositories
+  config = withSettingsGradle(config, (config) => {
+    let contents = config.modResults.contents;
+    const cefriumRepo = `maven { url "https://maven.cefrium.com" }`;
+    const defaultSettingsRepos = [`google()`, `mavenCentral()`, `gradlePluginPortal()`];
+
+    // A. pluginManagement repositories
+    if (contents.includes("pluginManagement {")) {
+      contents = injectIntoRepositories(contents, "pluginManagement", cefriumRepo, defaultSettingsRepos);
+    } else {
+      contents = `pluginManagement {\n    repositories {\n        google()\n        mavenCentral()\n        gradlePluginPortal()\n        ${cefriumRepo}\n    }\n}\n` + contents;
+    }
+
+    // B. dependencyResolutionManagement repositories (if present)
+    if (contents.includes("dependencyResolutionManagement {")) {
+      contents = injectIntoRepositories(contents, "dependencyResolutionManagement", cefriumRepo, defaultSettingsRepos);
+    }
+
+    config.modResults.contents = contents;
+    return config;
+  });
+
+  // 2. Configure project build.gradle for allprojects repositories and remove kotlin-gradle-plugin classpath
+  config = withProjectBuildGradle(config, (config) => {
+    let contents = config.modResults.contents;
+    const allprojectsRepo = `maven { url "https://maven.cefrium.com" }`;
+    const defaultAllprojectsRepos = [`google()`, `mavenCentral()`];
+
+    if (contents.includes("allprojects {")) {
+      contents = injectIntoRepositories(contents, "allprojects", allprojectsRepo, defaultAllprojectsRepos);
+    } else {
+      contents += `\nallprojects {\n    repositories {\n        google()\n        mavenCentral()\n        ${allprojectsRepo}\n    }\n}\n`;
+    }
+
+    // Remove external org.jetbrains.kotlin:kotlin-gradle-plugin classpath declaration if present
+    contents = contents.replace(/^\s*classpath\(kotlinVersion\s*\?\s*"org\.jetbrains\.kotlin:kotlin-gradle-plugin:\$kotlinVersion"\s*:\s*'org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)\s*\n?/gm, '');
+    contents = contents.replace(/^\s*classpath\('org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)\s*\n?/gm, '');
+    contents = contents.replace(/^\s*classpath\("org\.jetbrains\.kotlin:kotlin-gradle-plugin"\)\s*\n?/gm, '');
+
+    config.modResults.contents = contents;
+    return config;
+  });
+
+  // 3. Configure app build.gradle for plugin application, SDK dependency, and remove legacy kotlin android plugin application
+  config = withAppBuildGradle(config, (config) => {
+    let contents = config.modResults.contents;
+    const cefriumPluginDeclaration = `id 'com.cefrium' version '0.22.0'`;
+
+    // Remove legacy apply plugin: "org.jetbrains.kotlin.android" or apply plugin: 'org.jetbrains.kotlin.android'
+    contents = contents.replace(/^\s*apply\s+plugin:\s*["']org\.jetbrains\.kotlin\.android["']\s*\n?/gm, '');
+
+    // Apply plugin in plugins {}
+    if (!contents.includes("com.cefrium")) {
+      const pluginsMatch = contents.match(/\bplugins\s*\{/);
+      if (pluginsMatch) {
+        const startIndex = pluginsMatch.index + pluginsMatch[0].length;
+        let braceCount = 1;
+        let idx = startIndex;
+        while (idx < contents.length && braceCount > 0) {
+          if (contents[idx] === '{') braceCount++;
+          else if (contents[idx] === '}') braceCount--;
+          idx++;
+        }
+        if (braceCount === 0) {
+          const innerPlugins = contents.substring(startIndex, idx - 1);
+          if (!innerPlugins.includes("com.cefrium")) {
+            const updatedPlugins = `${innerPlugins.trimEnd()}\n    ${cefriumPluginDeclaration}\n`;
+            contents = contents.substring(0, startIndex) + updatedPlugins + contents.substring(idx - 1);
+          }
+        }
+      } else {
+        contents = `plugins {\n    ${cefriumPluginDeclaration}\n}\n\n` + contents;
+      }
+    }
+
+    // Add SDK dependency implementation 'com.cefrium:cefrium-sdk:0.22.0'
+    const sdkDep = `implementation 'com.cefrium:cefrium-sdk:0.22.0'`;
+    if (!contents.includes("com.cefrium:cefrium-sdk")) {
+      const depsMatch = contents.match(/\bdependencies\s*\{/);
+      if (depsMatch) {
+        const startIndex = depsMatch.index + depsMatch[0].length;
+        let braceCount = 1;
+        let idx = startIndex;
+        while (idx < contents.length && braceCount > 0) {
+          if (contents[idx] === '{') braceCount++;
+          else if (contents[idx] === '}') braceCount--;
+          idx++;
+        }
+        if (braceCount === 0) {
+          const innerDeps = contents.substring(startIndex, idx - 1);
+          if (!innerDeps.includes("com.cefrium:cefrium-sdk")) {
+            const updatedDeps = `${innerDeps.trimEnd()}\n    ${sdkDep}\n`;
+            contents = contents.substring(0, startIndex) + updatedDeps + contents.substring(idx - 1);
+          }
+        }
+      } else {
+        contents += `\ndependencies {\n    ${sdkDep}\n}\n`;
+      }
+    }
+
+    config.modResults.contents = contents;
+    return config;
+  });
+
+  return config;
+}
+
+module.exports = withCefriumAndroid;

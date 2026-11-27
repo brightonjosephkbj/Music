@@ -112,13 +112,17 @@
             ],
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
-            "useLegacyPackaging": true
+            "useLegacyPackaging": true,
+            "minSdkVersion": 29
           }
         }
       ],
       "./plugins/withLiveWallpaper",
       "expo-secure-store",
-      "./plugins/fire-features"
+      "./plugins/fire-features",
+      "./plugins/withCefrium",
+      "expo-status-bar",
+      "expo-font"
     ],
     "runtimeVersion": "1.2.0",
     "updates": {
