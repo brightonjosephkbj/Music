@@ -102,7 +102,7 @@ function withCefriumAndroid(config) {
   // 3. Configure app build.gradle for plugin application, SDK dependency, and remove legacy kotlin android plugin application
   config = withAppBuildGradle(config, (config) => {
     let contents = config.modResults.contents;
-    const cefriumPluginDeclaration = `id 'com.cefrium' version '0.22.0'`;
+    const cefriumPluginDeclaration = `id 'com.cefrium' version '0.22.0' apply false`;
 
     // Remove legacy apply plugin: "org.jetbrains.kotlin.android" or apply plugin: 'org.jetbrains.kotlin.android'
     contents = contents.replace(/^\s*apply\s+plugin:\s*["']org\.jetbrains\.kotlin\.android["']\s*\n?/gm, '');
@@ -129,6 +129,15 @@ function withCefriumAndroid(config) {
       } else {
         contents = `plugins {\n    ${cefriumPluginDeclaration}\n}\n\n` + contents;
       }
+    }
+
+    // Apply Cefrium only after Android Gradle Plugin creates androidComponents.
+    if (!/apply plugin:\s*["']com\.cefrium["']/.test(contents)) {
+      const androidPluginApply = /^(\s*apply plugin:\s*["']com\.android\.application["']\s*)$/m;
+      if (!androidPluginApply.test(contents)) {
+        throw new Error("Could not find the Android application plugin line for Cefrium ordering.");
+      }
+      contents = contents.replace(androidPluginApply, "$1\napply plugin: 'com.cefrium'");
     }
 
     // Add SDK dependency implementation 'com.cefrium:cefrium-sdk:0.22.0'
