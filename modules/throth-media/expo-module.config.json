@@ -1,0 +1,8 @@
+{
+  "platforms": ["android", "ios"],
+  "android": {
+    "modules": [
+      "expo.modules.throthmedia.ThrothModule"
+    ]
+  }
+}
