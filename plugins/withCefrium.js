@@ -93,11 +93,9 @@ function withCefriumAndroid(config) {
     // Keep Kotlin compilation aligned with Android Java's JVM 17 target using KGP 2.2.0 compilerOptions extension API.
     const kotlinJvmTargetConfig = `
 subprojects {
-    afterEvaluate { project ->
-        project.pluginManager.withPlugin("org.jetbrains.kotlin.android") {
-            project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask.class).configureEach { task ->
-                task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-            }
+    project.pluginManager.withPlugin("org.jetbrains.kotlin.android") {
+        project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask.class).configureEach { task ->
+            task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         }
     }
 }
