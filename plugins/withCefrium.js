@@ -90,7 +90,22 @@ function withCefriumAndroid(config) {
       contents += `\nallprojects {\n    repositories {\n        google()\n        mavenCentral()\n        ${allprojectsRepo}\n    }\n}\n`;
     }
 
-    // Remove external org.jetbrains.kotlin:kotlin-gradle-plugin classpath declaration if present
+    // Keep Kotlin compilation aligned with Android Java's JVM 17 target.
+    const kotlinJvmTargetConfig = `
+subprojects {
+    tasks.configureEach { task ->
+        if (task.name.startsWith("compile") && task.name.endsWith("Kotlin")) {
+            task.kotlinOptions.jvmTarget = "17"
+        }
+    }
+}
+`;
+    if (!contents.includes("THROTH_KOTLIN_JVM_TARGET_17")) {
+      contents = contents.replace(
+        "    // Remove external org.jetbrains.kotlin:kotlin-gradle-plugin classpath declaration if present",
+        `    // THROTH_KOTLIN_JVM_TARGET_17\n${kotlinJvmTargetConfig}\n    // Remove external org.jetbrains.kotlin:kotlin-gradle-plugin classpath declaration if present`
+      );
+    }
     contents = contents.replace(/^\s*classpath\(kotlinVersion\s*\?\s*"org\.jetbrains\.kotlin:kotlin-gradle-plugin:\$kotlinVersion"\s*:\s*'org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)\s*\n?/gm, '');
     contents = contents.replace(/^\s*classpath\('org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)\s*\n?/gm, '');
     contents = contents.replace(/^\s*classpath\("org\.jetbrains\.kotlin:kotlin-gradle-plugin"\)\s*\n?/gm, '');
