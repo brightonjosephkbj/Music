@@ -42,7 +42,7 @@ jobs:
 
   build_apk:
     name: Build debug test APK (not for distribution)
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/release-')
+    if: (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/release-')) || github.event_name == 'workflow_dispatch'
     needs: validate
     runs-on: ubuntu-latest
     steps:
