@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: npm ci --no-audit --no-fund
-      - run: pip install requests huggingface_hub
+      - run: pip install requests huggingface_hub httpx
       - run: python publish_expo_update.py
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
