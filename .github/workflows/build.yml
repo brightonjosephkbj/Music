@@ -66,7 +66,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "25"
 
       - name: Install dependencies
         run: npm ci
@@ -85,6 +85,16 @@ jobs:
       - name: Set CI versionCode
         run: |
           sed -i -E "s/(versionCode )[0-9]+/\1${{ github.run_number }}/" android/app/build.gradle
+
+      - name: Configure Gradle memory
+        run: |
+          cat >> android/gradle.properties <<'PROPS'
+          org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8
+          org.gradle.workers.max=2
+          org.gradle.parallel=false
+          kotlin.daemon.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m
+          kotlin.jvm.target.validation.mode=warning
+          PROPS
 
       - name: Build debug APK
         working-directory: android
@@ -122,7 +132,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "25"
 
       - name: Install dependencies
         run: npm ci
@@ -157,6 +167,7 @@ jobs:
           org.gradle.workers.max=2
           org.gradle.parallel=false
           kotlin.daemon.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m
+          kotlin.jvm.target.validation.mode=warning
           android.enableMinifyInReleaseBuilds=false
           android.enableProguardInReleaseBuilds=false
           android.enableShrinkResourcesInReleaseBuilds=false
