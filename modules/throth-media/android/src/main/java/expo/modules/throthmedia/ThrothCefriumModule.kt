@@ -7,13 +7,14 @@ import android.os.Looper
 import android.webkit.ValueCallback
 import android.widget.FrameLayout
 import com.cefrium.CefriumBrowser
+import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import org.json.JSONObject
 
-class CefriumBrowserView(context: Context) : ExpoView(context) {
+class CefriumBrowserView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
     val browser: CefriumBrowser
     private val uiHandler = Handler(Looper.getMainLooper())
 
@@ -32,11 +33,7 @@ class CefriumBrowserView(context: Context) : ExpoView(context) {
 
         browser = CefriumBrowser.createWithSurface(activity)
 
-        if (browser.surfaceContainer != null) {
-            addView(browser.surfaceContainer)
-        } else {
-            addView(browser)
-        }
+        browser.surfaceContainer?.let { addView(it) }
 
         setupDevToolsListeners()
     }
@@ -107,9 +104,9 @@ class CefriumBrowserView(context: Context) : ExpoView(context) {
 
     fun callDevToolsMethod(method: String, paramsJson: String, callback: (String) -> Unit) {
         uiHandler.post {
-            browser.executeDevToolsMethod(method, paramsJson, ValueCallback { response ->
+            browser.executeDevToolsMethod(method, paramsJson) { response ->
                 callback(response ?: "{}")
-            })
+            }
         }
     }
 
