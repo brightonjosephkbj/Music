@@ -104,8 +104,8 @@ class CefriumBrowserView(context: Context, appContext: AppContext) : ExpoView(co
 
     fun callDevToolsMethod(method: String, paramsJson: String, callback: (String) -> Unit) {
         uiHandler.post {
-            browser.executeDevToolsMethod(method, paramsJson) { response ->
-                callback(response ?: "{}")
+            browser.executeDevToolsMethod(method, paramsJson) { success, response ->
+                callback(if (success) (response ?: "{}") else "{\"error\":\"devtools call failed\"}")
             }
         }
     }
