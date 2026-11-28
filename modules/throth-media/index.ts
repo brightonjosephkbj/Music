@@ -42,6 +42,40 @@ export async function searchMoviesThroth(query: string): Promise<ThrothMovie[]> 
   return parseNativeResult(await ThrothMedia.movieSearch(query));
 }
 
+export async function popularMoviesThroth(): Promise<ThrothMovie[]> {
+  const list = parseNativeResult<ThrothMovie[]>(await ThrothMedia.popular());
+  return list.filter((m) => m.movie_name && !m.movie_name.startsWith('Access denied'));
+}
+
+export async function movieDetailsThroth(movieUrl: string): Promise<ThrothMovie> {
+  return parseNativeResult<ThrothMovie>(await ThrothMedia.movieDetails(movieUrl));
+}
+
+export interface ThrothTrack {
+  title: string;
+  creator: string | null;
+  url: string;
+  artwork_url: string | null;
+  duration_ms: number | null;
+}
+
+export interface ThrothStreamFormat {
+  format_id: string;
+  container: string | null;
+  mime_type: string | null;
+  direct_url: string | null;
+}
+
+export async function musicSearchThroth(query: string): Promise<ThrothTrack[]> {
+  return parseNativeResult<ThrothTrack[]>(await ThrothMedia.musicSearch(query));
+}
+
+export async function musicStreamThroth(
+  trackUrl: string
+): Promise<{ availability: string; message: string | null; formats: ThrothStreamFormat[] }> {
+  return parseNativeResult(await ThrothMedia.musicStream(trackUrl));
+}
+
 export async function extractMovieThroth(movieUrl: string): Promise<any> {
   return parseNativeResult(await ThrothMedia.movieExtract(movieUrl));
 }

@@ -29,6 +29,10 @@ class ThrothModule : Module() {
   external fun nativeSearch(query: String): String
   external fun nativeMovieSearch(query: String): String
   external fun nativeMovieExtract(movieUrl: String): String
+  external fun nativePopular(): String
+  external fun nativeMovieDetails(movieUrl: String): String
+  external fun nativeMusicSearch(query: String): String
+  external fun nativeMusicStream(trackUrl: String): String
 
   override fun definition() = ModuleDefinition {
     Name("ThrothMedia")
@@ -122,6 +126,44 @@ class ThrothModule : Module() {
           promise.resolve(nativeMovieSearch(query))
         } catch (t: Throwable) {
           promise.reject("E_THROTH_MOVIE_SEARCH", t.message ?: "movie search failed", t)
+        }
+      }.start()
+      Unit
+    }
+
+    AsyncFunction("musicSearch") { query: String, promise: Promise ->
+      Thread {
+        try { promise.resolve(nativeMusicSearch(query)) }
+        catch (t: Throwable) { promise.reject("E_THROTH_MUSIC_SEARCH", t.message ?: "music search failed", t) }
+      }.start()
+      Unit
+    }
+
+    AsyncFunction("musicStream") { trackUrl: String, promise: Promise ->
+      Thread {
+        try { promise.resolve(nativeMusicStream(trackUrl)) }
+        catch (t: Throwable) { promise.reject("E_THROTH_MUSIC_STREAM", t.message ?: "music stream failed", t) }
+      }.start()
+      Unit
+    }
+
+    AsyncFunction("popular") { promise: Promise ->
+      Thread {
+        try {
+          promise.resolve(nativePopular())
+        } catch (t: Throwable) {
+          promise.reject("E_THROTH_POPULAR", t.message ?: "popular failed", t)
+        }
+      }.start()
+      Unit
+    }
+
+    AsyncFunction("movieDetails") { movieUrl: String, promise: Promise ->
+      Thread {
+        try {
+          promise.resolve(nativeMovieDetails(movieUrl))
+        } catch (t: Throwable) {
+          promise.reject("E_THROTH_MOVIE_DETAILS", t.message ?: "movie details failed", t)
         }
       }.start()
       Unit
