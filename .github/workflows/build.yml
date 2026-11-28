@@ -335,4 +335,5 @@ jobs:
             --repo "${{ github.repository }}" \
             --title "Obsidian build ${{ github.run_number }}" \
             --generate-notes \
+            --target "${{ github.sha }}" \
             --draft
