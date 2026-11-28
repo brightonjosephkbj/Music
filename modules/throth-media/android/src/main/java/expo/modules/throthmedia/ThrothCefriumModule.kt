@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import com.cefrium.CefriumBrowser
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import org.json.JSONObject
 
@@ -16,9 +17,9 @@ class CefriumBrowserView(context: Context) : ExpoView(context) {
     val browser: CefriumBrowser
     private val uiHandler = Handler(Looper.getMainLooper())
 
-    var onPageLoaded by eventDispatcher<{ url: String }>()
-    var onLoadingStateChange by eventDispatcher<{ loading: Boolean; url: String }>()
-    var onConsoleMessage by eventDispatcher<{ message: String; level: String }>()
+    val onPageLoaded by EventDispatcher<Map<String, Any?>>()
+    val onLoadingStateChange by EventDispatcher<Map<String, Any?>>()
+    val onConsoleMessage by EventDispatcher<Map<String, Any?>>()
 
     init {
         layoutParams = FrameLayout.LayoutParams(
