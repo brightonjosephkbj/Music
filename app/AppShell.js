@@ -21,8 +21,8 @@ import { TAB_ROW_HEIGHT, TAB_BOTTOM_MIN } from "./MainTabs";
 const NAV_ITEMS = [
   { key: "home", label: "Home", icon: "home-outline", iconActive: "home" },
   { key: "library", label: "Library", icon: "albums-outline", iconActive: "albums" },
+  { key: "tv", label: "TV", icon: "tv-outline", iconActive: "tv" },
   { key: "search", label: "Search", icon: "search-outline", iconActive: "search" },
-  { key: "videos", label: "Videos", icon: "videocam-outline", iconActive: "videocam" },
   { key: "downloads", label: "Downloads", icon: "download-outline", iconActive: "download" },
 ];
 

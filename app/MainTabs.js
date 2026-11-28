@@ -35,9 +35,6 @@ export default function MainTabs({
     <LibraryScreen onTrackPress={playTrack} onSearchPress={goSearch} onMostPlayedPress={onMostPlayedPress} />
   ), [playTrack, goSearch, onMostPlayedPress]);
   const searchEl = useMemo(() => <SearchScreen onTrackPress={playTrack} />, [playTrack]);
-  const videosEl = useMemo(() => (
-    <LibraryScreen section="Videos" onTrackPress={playTrack} onSearchPress={goSearch} onMostPlayedPress={onMostPlayedPress} />
-  ), [playTrack, goSearch, onMostPlayedPress]);
   const downloadsEl = useMemo(() => (
     <LibraryScreen section="Downloads" onTrackPress={playTrack} onSearchPress={goSearch} onMostPlayedPress={onMostPlayedPress} />
   ), [playTrack, goSearch, onMostPlayedPress]);
@@ -64,7 +61,7 @@ export default function MainTabs({
             Search: focused ? "search" : "search-outline",
             Videos: focused ? "videocam" : "videocam-outline",
             Downloads: focused ? "download" : "download-outline",
-            ThrothTest: focused ? "flask" : "flask-outline",
+            TV: focused ? "tv" : "tv-outline",
           };
           return (
             <Ionicons
@@ -98,15 +95,15 @@ export default function MainTabs({
       </Tab.Screen>
 
       <Tab.Screen name="Library">{() => libraryEl}</Tab.Screen>
-      <Tab.Screen name="Search">{() => searchEl}</Tab.Screen>
-      <Tab.Screen name="Videos">{() => videosEl}</Tab.Screen>
-      <Tab.Screen name="Downloads">{() => downloadsEl}</Tab.Screen>
-      <Tab.Screen name="ThrothTest">
+      <Tab.Screen name="TV">
         {() => {
-          const ThrothTestScreen = require("../screens/ThrothTestScreen").default;
-          return <ThrothTestScreen />;
+          // lazy require: an old APK without the native module must not crash app start
+          const TVScreen = require("../screens/TVScreen").default;
+          return <TVScreen onTrackPress={playTrack} />;
         }}
       </Tab.Screen>
+      <Tab.Screen name="Search">{() => searchEl}</Tab.Screen>
+      <Tab.Screen name="Downloads">{() => downloadsEl}</Tab.Screen>
     </Tab.Navigator>
   );
 }
