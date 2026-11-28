@@ -2,8 +2,7 @@
   "platforms": ["android"],
   "android": {
     "modules": [
-      "expo.modules.throthmedia.ThrothModule",
-      "expo.modules.throthmedia.ThrothCefriumModule"
+      "expo.modules.throthmedia.ThrothModule"
     ]
   }
 }

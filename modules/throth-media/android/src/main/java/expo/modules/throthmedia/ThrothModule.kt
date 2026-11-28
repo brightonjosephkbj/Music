@@ -1,16 +1,27 @@
 package expo.modules.throthmedia
 
+import android.os.Build
+import android.webkit.WebView
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import android.util.Log
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.ByteBuffer
+import java.nio.channels.SocketChannel
 
 class ThrothModule : Module() {
   companion object {
+    private const val TAG = "ThrothModule"
     init {
       try {
-        try { System.loadLibrary("throth") } catch (e: UnsatisfiedLinkError) { android.util.Log.e("Throth", "libthroth.so missing", e) }
+        try { System.loadLibrary("throth") } catch (e: UnsatisfiedLinkError) { Log.e(TAG, "libthroth.so missing", e) }
       } catch (t: Throwable) {
-        android.util.Log.e("ThrothModule", "libthroth.so failed to load", t)
+        Log.e(TAG, "libthroth.so failed to load", t)
       }
     }
   }
@@ -21,6 +32,78 @@ class ThrothModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("ThrothMedia")
+
+    // Enable WebView debugging globally for Chromium DevTools Protocol discovery
+    Function("setWebContentsDebuggingEnabled") { enabled: Boolean ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+        WebView.setWebContentsDebuggingEnabled(enabled)
+        Log.i(TAG, "WebView debugging enabled set to: $enabled")
+        true
+      } else {
+        false
+      }
+    }
+
+    // Discover webview devtools abstract unix socket and diagnose CDP accessibility
+    AsyncFunction("diagnoseCdp") { promise: Promise ->
+      Thread {
+        try {
+          val pid = android.os.Process.myPid()
+          Log.i(TAG, "Diagnosing CDP for PID: $pid")
+          
+          val socketsFound = mutableListOf<String>()
+          try {
+            val procUnix = File("/proc/net/unix")
+            if (procUnix.exists()) {
+              val reader = BufferedReader(InputStreamReader(procUnix.inputStream()))
+              var line: String? = reader.readLine()
+              while (line != null) {
+                if (line.contains("webview_devtools_remote") || line.contains("webview")) {
+                  socketsFound.add(line.trim())
+                }
+                line = reader.readLine()
+              }
+              reader.close()
+            }
+          } catch (e: Throwable) {
+            Log.w(TAG, "Failed reading /proc/net/unix: ${e.message}")
+          }
+
+          val abstractSocketName = "webview_devtools_remote_$pid"
+          
+          // Test connecting to abstract unix socket directly via Java LocalSocket / SocketChannel if supported
+          var abstractSocketAccessible = false
+          var testError = ""
+          try {
+            // In Android / Linux, abstract unix socket names start with a null byte '\0'
+            val socketAddress = android.net.LocalSocketAddress(
+              abstractSocketName,
+              android.net.LocalSocketAddress.Namespace.ABSTRACT
+            )
+            val localSocket = android.net.LocalSocket()
+            localSocket.connect(socketAddress)
+            abstractSocketAccessible = localSocket.isConnected
+            localSocket.close()
+          } catch (t: Throwable) {
+            testError = t.message ?: t.javaClass.simpleName
+          }
+
+          val diagnostics = mapOf(
+            "pid" to pid,
+            "abstractSocketName" to abstractSocketName,
+            "socketsFoundInProc" to socketsFound,
+            "abstractSocketAccessible" to abstractSocketAccessible,
+            "connectionError" to testError,
+            "message" to if (abstractSocketAccessible) "CDP abstract socket connected successfully!" else "Abstract socket connection failed or restricted: $testError"
+          )
+
+          promise.resolve(org.json.JSONObject(diagnostics).toString())
+        } catch (e: Throwable) {
+          promise.reject("E_CDP_DIAGNOSTIC", e.message ?: "CDP diagnosis failed", e)
+        }
+      }.start()
+      Unit
+    }
 
     AsyncFunction("search") { query: String, promise: Promise ->
       Thread {

@@ -7,7 +7,7 @@ import {
   loadWidgetSettings,
   saveWidgetSettings,
 } from "../widget/widgetSettings";
-import { refreshNowPlayingWidget } from "../widget/nowPlayingWidget";
+import { refreshNowPlayingWidget } from "../widget/nowPlayingWidgetHelpers";
 import WidgetLayoutEditor from "../components/WidgetLayoutEditor";
 import { Ionicons } from "@expo/vector-icons";
 

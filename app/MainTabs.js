@@ -64,6 +64,7 @@ export default function MainTabs({
             Search: focused ? "search" : "search-outline",
             Videos: focused ? "videocam" : "videocam-outline",
             Downloads: focused ? "download" : "download-outline",
+            ThrothTest: focused ? "flask" : "flask-outline",
           };
           return (
             <Ionicons
@@ -100,6 +101,12 @@ export default function MainTabs({
       <Tab.Screen name="Search">{() => searchEl}</Tab.Screen>
       <Tab.Screen name="Videos">{() => videosEl}</Tab.Screen>
       <Tab.Screen name="Downloads">{() => downloadsEl}</Tab.Screen>
+      <Tab.Screen name="ThrothTest">
+        {() => {
+          const ThrothTestScreen = require("../screens/ThrothTestScreen").default;
+          return <ThrothTestScreen />;
+        }}
+      </Tab.Screen>
     </Tab.Navigator>
   );
 }

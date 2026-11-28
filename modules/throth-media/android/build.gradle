@@ -18,5 +18,4 @@ android {
 }
 
 dependencies {
-  implementation 'com.cefrium:cefrium-sdk:0.22.0'
 }

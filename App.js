@@ -53,7 +53,7 @@ const LAST_PLAYBACK_KEY = "b24music:lastPlayback";
 import useAppResume from "./hooks/useAppResume";
 import { registerPlaybackControls, initMediaControls } from "./services/playbackBridge";
 import { registerQueueActions } from "./services/queueBridge";
-import { updateNowPlayingWidget } from "./widget/nowPlayingWidget";
+import { updateNowPlayingWidget } from "./widget/nowPlayingWidgetHelpers";
 import { fetchLyrics, activeLyricIndex } from "./services/lyricsClient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
