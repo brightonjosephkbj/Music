@@ -190,6 +190,18 @@ subprojects {
       }
     }
 
+    // Cefrium's classes are Java 25 class files: compile :app against Java 25.
+    if (!contents.includes("THROTH_JAVA_25")) {
+      const sdkLine = /(\n[ \t]*compileSdk[ \t]+rootProject\.ext\.compileSdkVersion[ \t]*\n)/;
+      if (!sdkLine.test(contents)) {
+        throw new Error("Could not find compileSdk line to add Java 25 compileOptions.");
+      }
+      contents = contents.replace(
+        sdkLine,
+        "$1    // THROTH_JAVA_25\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_25\n        targetCompatibility JavaVersion.VERSION_25\n    }\n"
+      );
+    }
+
     config.modResults.contents = contents;
     return config;
   });
