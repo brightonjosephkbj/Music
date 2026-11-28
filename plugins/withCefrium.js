@@ -120,9 +120,6 @@ subprojects {
     if (!contents.includes("THROTH_KOTLIN_JVM_TARGET_17")) {
       contents += `\n// THROTH_KOTLIN_JVM_TARGET_17\n${kotlinJvmTargetConfig}\n`;
     }
-    contents = contents.replace(/^\s*classpath\(kotlinVersion\s*\?\s*"org\.jetbrains\.kotlin:kotlin-gradle-plugin:\$kotlinVersion"\s*:\s*'org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)\s*\n?/gm, '');
-    contents = contents.replace(/^\s*classpath\('org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)\s*\n?/gm, '');
-    contents = contents.replace(/^\s*classpath\("org\.jetbrains\.kotlin:kotlin-gradle-plugin"\)\s*\n?/gm, '');
 
     config.modResults.contents = contents;
     return config;
@@ -134,7 +131,6 @@ subprojects {
     const cefriumPluginDeclaration = `id 'com.cefrium' version '0.22.0' apply false`;
 
     // Remove legacy apply plugin: "org.jetbrains.kotlin.android" or apply plugin: 'org.jetbrains.kotlin.android'
-    contents = contents.replace(/^\s*apply\s+plugin:\s*["']org\.jetbrains\.kotlin\.android["']\s*\n?/gm, '');
 
     // Apply plugin in plugins {}
     if (!contents.includes("com.cefrium")) {

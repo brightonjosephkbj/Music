@@ -7,7 +7,11 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class ThrothModule : Module() {
   companion object {
     init {
-      System.loadLibrary("throth")
+      try {
+        System.loadLibrary("throth")
+      } catch (t: Throwable) {
+        android.util.Log.e("ThrothModule", "libthroth.so failed to load", t)
+      }
     }
   }
 
