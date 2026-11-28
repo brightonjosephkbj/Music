@@ -8,7 +8,7 @@ class ThrothModule : Module() {
   companion object {
     init {
       try {
-        System.loadLibrary("throth")
+        try { System.loadLibrary("throth") } catch (e: UnsatisfiedLinkError) { android.util.Log.e("Throth", "libthroth.so missing", e) }
       } catch (t: Throwable) {
         android.util.Log.e("ThrothModule", "libthroth.so failed to load", t)
       }
