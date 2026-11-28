@@ -1,4 +1,4 @@
-const { withAppBuildGradle, withProjectBuildGradle, withSettingsGradle } = require('@expo/config-plugins');
+const { withAppBuildGradle, withProjectBuildGradle, withSettingsGradle, withGradleProperties } = require('@expo/config-plugins');
 
 /**
  * Robust brace-aware helper to inject a repository into a block's `repositories` sub-block.
@@ -56,6 +56,15 @@ function injectIntoRepositories(contents, blockName, repoString, defaultRepos = 
 }
 
 function withCefriumAndroid(config) {
+  // React Native's Gradle plugin forces a Java 17 toolchain on every module, which
+  // makes Cefrium refuse to compile. Turn that alignment off (the check is hasProperty).
+  config = withGradleProperties(config, (config) => {
+    const key = 'react.internal.disableJavaVersionAlignment';
+    config.modResults = config.modResults.filter((i) => !(i.type === 'property' && i.key === key));
+    config.modResults.push({ type: 'property', key, value: 'true' });
+    return config;
+  });
+
   // 1. Configure settings.gradle for pluginManagement and dependencyResolutionManagement repositories
   config = withSettingsGradle(config, (config) => {
     let contents = config.modResults.contents;
