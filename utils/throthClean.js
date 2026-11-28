@@ -61,7 +61,7 @@ export function toStreamUrl(x) {
 // musicStreamThroth result -> best format: progressive mp3, then aac_160k, then aac_96k.
 export function pickMusicFormat(res) {
   const list = Array.isArray(res && res.formats)
-    ? res.formats.filter((f) => f && f.direct_url && f.format_id !== 'abr_sq')
+    ? res.formats.filter((f) => f && f.direct_url && f.format_id !== 'abr_sq' && !/encrypted/i.test(f.container || ''))
     : [];
   const isHls = (f) => /\.m3u8(?:$|[?#])/i.test(f.direct_url) || /mpegurl/i.test(f.mime_type || '');
   const mp3 = list.find(

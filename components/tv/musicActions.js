@@ -6,7 +6,7 @@ import { pickMusicFormat } from '../../utils/throthClean';
 export async function resolveMusicTrack(item) {
   const res = await musicStreamThroth(item.url);
   const fmt = pickMusicFormat(res);
-  if (!fmt) throw new Error((res && res.message) || 'No playable audio found');
+  if (!fmt) throw new Error("This track is protected and can't be played in the app. Try another version of the song.");
   return {
     provider: 'throth',
     id: item.url,

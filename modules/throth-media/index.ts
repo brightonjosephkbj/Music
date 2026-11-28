@@ -76,6 +76,14 @@ export async function musicStreamThroth(
   return parseNativeResult(await ThrothMedia.musicStream(trackUrl));
 }
 
+export async function musicDownloadThroth(
+  trackUrl: string,
+  title: string,
+  outDir: string
+): Promise<{ path: string; format_id: string }> {
+  return parseNativeResult(await ThrothMedia.musicDownload(trackUrl, title, outDir));
+}
+
 export async function extractMovieThroth(movieUrl: string): Promise<any> {
   return parseNativeResult(await ThrothMedia.movieExtract(movieUrl));
 }

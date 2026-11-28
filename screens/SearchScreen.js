@@ -1,4 +1,4 @@
-import { friendlyError } from "../utils/friendlyError";
+import { friendlyError, needsUpdate } from "../utils/friendlyError";
 import React, { useState, useEffect, useRef } from "react";
 import { Animated as RNAnimated } from "react-native";
 import {
@@ -31,28 +31,27 @@ import { buildLibraryFilename } from "../utils/libraryFileNaming";
 import { saveDownloadToSharedStorage } from "../data/mediaLibrarySave";
 import { reportScrollY } from "../utils/shellScroll";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout";
+import { musicSearchThroth, searchThroth, musicDownloadThroth } from "../modules/throth-media";
+import { cleanTracks, cleanSearch } from "../utils/throthClean";
+import { resolveMusicTrack } from "../components/tv/musicActions";
 
 const API_BASE = "https://gateway-b0tx.onrender.com";
 const SEARCH_TIMEOUT_MS = 20000;
-const JET_BLACK = "#1D1D1D";
-const ORCHID = "#E5BDDF";
-const GLASS_BG = "rgba(20,20,25,0.55)";
-const GLASS_BORDER = "rgba(255,255,255,0.18)";
-const GLASS_BG_FOCUS = "rgba(229,189,223,0.1)";
-const TEXT_PRIMARY = "#FFFFFF";
-const TEXT_SECONDARY = "rgba(255,255,255,0.6)";
-const ACCENT = "#FF6B6B"; // coral, matches nav + player
-const ACCENT_ON = "#FFFFFF"; // text/icon color when sitting on an ACCENT fill
+const JET_BLACK = "#0E0B14";
+const ORCHID = "#8B3DFF";
+const GLASS_BG = "rgba(24,19,34,0.75)";
+const GLASS_BORDER = "rgba(139,61,255,0.25)";
+const TEXT_PRIMARY = "#F4F0FA";
+const TEXT_SECONDARY = "#9A90AD";
+const ACCENT = "#8B3DFF";
+const ACCENT_ON = "#FFFFFF";
 
-const CATEGORY_LABELS = {
-  music: "Music",
-  podcast: "Podcasts",
-  lecture: "Lectures",
-  audiobook: "Audiobooks",
-};
-function categoryLabel(key) {
-  return CATEGORY_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
-}
+const SOURCES = [
+  { key: "online", label: "Online" },
+  { key: "soundcloud", label: "SoundCloud" },
+  { key: "youtube", label: "YouTube" },
+  { key: "both", label: "Both" },
+];
 
 function formatDuration(sec) {
   if (!sec && sec !== 0) return "";
@@ -61,31 +60,20 @@ function formatDuration(sec) {
   return `${m}:${s}`;
 }
 
-function safeFilename(title, ext) {
-  const clean = (title || "download").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "download";
-  return `${clean}.${ext}`;
-}
-
 function trackKey(t) {
-  return `${t.provider}-${t.id}`;
+  return `${t.provider || 'unknown'}-${t.id || t.url || Math.random()}`;
 }
 
-// The formats/qualities actually offered by the backend for a YouTube
-// result: /api/fetch/lightning_stream and /api/fetch/download both accept
-// mode ("audio"|"video") and quality - these three cover what's real,
-// not invented options the backend can't actually deliver.
 const QUALITY_OPTIONS = [
   { key: "audio_high", mode: "audio", quality: "high", ext: "mp3", label: "Audio - High Quality (MP3)" },
   { key: "audio_medium", mode: "audio", quality: "medium", ext: "mp3", label: "Audio - Medium Quality (MP3)" },
   { key: "video_720", mode: "video", quality: "medium", ext: "mp4", label: "Video - 720p (MP4)" },
 ];
 
-// onTrackPress(track) - plays a search result, same track shape everywhere else uses.
 const LONG_SECS = 20 * 60;
 const MOVIE_WORDS = /\b(full movie|movie|film|episode|season|documentary|trailer)\b/i;
 const MIX_WORDS = /\b(mix|mixtape|megamix|non[- ]?stop|playlist|dj set|live set|jukebox|compilation|hour|hours|hrs|full album|podcast|radio|lofi|lo-fi|best of|hits)\b/i;
 
-// "short" (a song), "mix" (long but music), or "movie" (long video).
 function classifyVideo(item) {
   const dur = (item && item.duration) || 0;
   if (dur < LONG_SECS) return "short";
@@ -105,7 +93,6 @@ const MOODS = [
   { label: "Party", q: "party mix", icon: "musical-notes", fg: "#8CE0A0", bg: "rgba(80,220,130,0.16)", border: "rgba(120,230,160,0.35)" },
 ];
 
-// One-tap download uses this option (medium MP3 = smaller, faster on mobile data)
 const QUICK_DL = { key: "audio_medium", mode: "audio", quality: "medium", ext: "mp3", label: "Audio - Medium Quality (MP3)" };
 
 const dlStyles = StyleSheet.create({
@@ -123,7 +110,6 @@ const dlStyles = StyleSheet.create({
   cardSub: { color: TEXT_SECONDARY, fontSize: 11.5 },
 });
 
-// The card that slides out under a row while it downloads
 function DlCard({ progress, preparing }) {
   const a = useRef(new RNAnimated.Value(0)).current;
   useEffect(() => {
@@ -155,13 +141,24 @@ const chipStyles = StyleSheet.create({
   empty: { color: "rgba(255,255,255,0.5)", fontSize: 13, paddingVertical: 14, textAlign: "center" },
 });
 
+const CATEGORY_LABELS = {
+  music: "Music",
+  podcast: "Podcasts",
+  lecture: "Lectures",
+  audiobook: "Audiobooks",
+};
+function categoryLabel(key) {
+  return CATEGORY_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
+}
+
 export default function SearchScreen({ onTrackPress }) {
   const { startDownload, updateProgress, finishDownload, registerControls, isCancelled } = useDownloads();
   const [query, setQuery] = useState("");
+  const [source, setSource] = useState("online");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
-  const [categories, setCategories] = useState({}); // { music: [...], podcast: [...], ... }
+  const [categories, setCategories] = useState({});
   const [searched, setSearched] = useState(false);
   const [showSuggest, setShowSuggest] = useState(false);
   const suggestions = useSuggestions(showSuggest ? query : "");
@@ -171,13 +168,14 @@ export default function SearchScreen({ onTrackPress }) {
   const [downloadedIds, setDownloadedIds] = useState(() => new Set());
 
   const [ytResults, setYtResults] = useState([]);
+  const [scResults, setScResults] = useState([]);
+  const [throthBothNote, setThrothBothNote] = useState(null);
+
   const [ytFilter, setYtFilter] = useState("songs");
   const searchRequestId = useRef(0);
   const searchAbortController = useRef(null);
   const [resolvingIds, setResolvingIds] = useState(() => new Set());
 
-  // Quality-picker sheet - opened for a YouTube result, closed by tapping
-  // anywhere on the blurred backdrop (including the sheet's own blank space).
   const [sheetItem, setSheetItem] = useState(null);
   const sheetVisible = !!sheetItem;
   const [showAllFormats, setShowAllFormats] = useState(false);
@@ -189,10 +187,6 @@ export default function SearchScreen({ onTrackPress }) {
     return [...audio, ...video];
   })();
 
-  // Multi-select for batch download: a set of selected YouTube result ids,
-  // a separate small sheet to pick one format/quality applied to the whole
-  // batch, and simple running-count progress while it works through them
-  // one at a time (same one-at-a-time pattern as everywhere else here).
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [batchSheetOpen, setBatchSheetOpen] = useState(false);
   const [batchRunning, setBatchRunning] = useState(false);
@@ -247,70 +241,124 @@ export default function SearchScreen({ onTrackPress }) {
     setLoading(true);
     setError(null);
     setSearched(true);
+    setThrothBothNote(null);
+
     try {
-      const params = new URLSearchParams({ q });
-      const headers = await authedHeaders();
-      if (requestId !== searchRequestId.current) return;
-
-      const [libraryRes, ytRes] = await Promise.allSettled([
-        fetchWithTimeout(
-          `${API_BASE}/api/apicache/api/music/search?${params.toString()}`,
-          { headers, signal: requestController.signal },
-          SEARCH_TIMEOUT_MS,
-          async (response) => {
-            if (!response.ok) throw new Error(`Server responded with status ${response.status}`);
-            return response.json();
-          }
-        ),
-        fetchWithTimeout(
-          `${API_BASE}/api/downloads/remote/search?${params.toString()}`,
-          { headers, signal: requestController.signal },
-          SEARCH_TIMEOUT_MS,
-          async (response) => {
-            if (!response.ok) throw new Error(`Server responded with status ${response.status}`);
-            return response.json();
-          }
-        ),
-      ]);
-      if (requestId !== searchRequestId.current) return;
-
-      let catList = [];
-      const failures = [];
-      if (
-        libraryRes.status === "fulfilled" &&
-        libraryRes.value?.categories &&
-        typeof libraryRes.value.categories === "object" &&
-        !Array.isArray(libraryRes.value.categories)
-      ) {
-        const data = libraryRes.value;
-        const cats = data.categories || {};
-        setCategories(cats);
-        catList = Object.values(cats).flat();
-      } else {
-        setCategories({});
-        failures.push(libraryRes.status === "rejected" ? libraryRes.reason : new Error("Music search returned an invalid response"));
-      }
-
-      let ytList = [];
-      if (ytRes.status === "fulfilled" && ytRes.value?.ok && Array.isArray(ytRes.value.data)) {
-        ytList = ytRes.value.data;
-        setYtResults(ytList);
-      } else {
+      if (source === "soundcloud") {
+        const raw = await musicSearchThroth(q);
+        if (requestId !== searchRequestId.current) return;
+        const tracks = cleanTracks(raw);
+        setScResults(tracks);
         setYtResults([]);
-        failures.push(ytRes.status === "rejected" ? ytRes.reason : new Error(ytRes.value?.error || "Remote search returned an invalid response"));
-      }
+        setCategories({});
+        syncDownloadedIds([], [], tracks);
+      } else if (source === "youtube") {
+        const raw = await searchThroth(q);
+        if (requestId !== searchRequestId.current) return;
+        const list = cleanSearch(raw).filter((i) => i.url && i.duration >= 60 && i.duration <= 720);
+        setYtResults(list);
+        setScResults([]);
+        setCategories({});
+        syncDownloadedIds([], list, []);
+      } else if (source === "both") {
+        const [scRes, ytRes] = await Promise.allSettled([
+          musicSearchThroth(q),
+          searchThroth(q)
+        ]);
+        if (requestId !== searchRequestId.current) return;
 
-      if (failures.length === 2) {
-        setError(friendlyError(failures[0], "Search failed"));
-      } else if (failures.length === 1) {
-        setError("Some search sources are unavailable. Showing results from the sources that responded.");
+        let scList = [];
+        let ytList = [];
+        const failedSources = [];
+
+        if (scRes.status === "fulfilled") {
+          scList = cleanTracks(scRes.value);
+        } else {
+          failedSources.push("SoundCloud");
+        }
+
+        if (ytRes.status === "fulfilled") {
+          ytList = cleanSearch(ytRes.value).filter((i) => i.url && i.duration >= 60 && i.duration <= 720);
+        } else {
+          failedSources.push("YouTube");
+        }
+
+        if (failedSources.length > 0) {
+          setThrothBothNote(`${failedSources.join(" and ")} search failed, showing available results from the other source.`);
+        }
+
+        setScResults(scList);
+        setYtResults(ytList);
+        setCategories({});
+        syncDownloadedIds([], ytList, scList);
+      } else {
+        // "online" (existing backend search unchanged)
+        const params = new URLSearchParams({ q });
+        const headers = await authedHeaders();
+        if (requestId !== searchRequestId.current) return;
+
+        const [libraryRes, ytRes] = await Promise.allSettled([
+          fetchWithTimeout(
+            `${API_BASE}/api/apicache/api/music/search?${params.toString()}`,
+            { headers, signal: requestController.signal },
+            SEARCH_TIMEOUT_MS,
+            async (response) => {
+              if (!response.ok) throw new Error(`Server responded with status ${response.status}`);
+              return response.json();
+            }
+          ),
+          fetchWithTimeout(
+            `${API_BASE}/api/downloads/remote/search?${params.toString()}`,
+            { headers, signal: requestController.signal },
+            SEARCH_TIMEOUT_MS,
+            async (response) => {
+              if (!response.ok) throw new Error(`Server responded with status ${response.status}`);
+              return response.json();
+            }
+          ),
+        ]);
+        if (requestId !== searchRequestId.current) return;
+
+        let catList = [];
+        let ytList = [];
+        const failures = [];
+        if (
+          libraryRes.status === "fulfilled" &&
+          libraryRes.value?.categories &&
+          typeof libraryRes.value.categories === "object" &&
+          !Array.isArray(libraryRes.value.categories)
+        ) {
+          const data = libraryRes.value;
+          const cats = data.categories || {};
+          setCategories(cats);
+          catList = Object.values(cats).flat();
+        } else {
+          setCategories({});
+          failures.push(libraryRes.status === "rejected" ? libraryRes.reason : new Error("Music search returned an invalid response"));
+        }
+
+        if (ytRes.status === "fulfilled" && ytRes.value?.ok && Array.isArray(ytRes.value.data)) {
+          ytList = ytRes.value.data;
+          setYtResults(ytList);
+        } else {
+          setYtResults([]);
+          failures.push(ytRes.status === "rejected" ? ytRes.reason : new Error(ytRes.value?.error || "Remote search returned an invalid response"));
+        }
+
+        setScResults([]);
+        if (failures.length === 2) {
+          setError(friendlyError(failures[0], "Search failed"));
+        } else if (failures.length === 1) {
+          setError("Some search sources are unavailable. Showing results from the sources that responded.");
+        }
+        syncDownloadedIds(catList, ytList, []);
       }
-      syncDownloadedIds(catList, ytList);
     } catch (err) {
       if (requestId === searchRequestId.current) {
         setError(friendlyError(err, "Search failed"));
         setCategories({});
         setYtResults([]);
+        setScResults([]);
       }
     } finally {
       if (requestId === searchRequestId.current) {
@@ -320,10 +368,7 @@ export default function SearchScreen({ onTrackPress }) {
     }
   };
 
-  // Checks which of the current results already exist in the persisted
-  // downloads list (not just this session's downloadedIds), so "Saved"
-  // shows correctly even for tracks downloaded in a previous session.
-  const syncDownloadedIds = async (catItems, ytItems) => {
+  const syncDownloadedIds = async (catItems, ytItems, scItems) => {
     try {
       const existing = await getDownloads();
       const existingIds = new Set(existing.map((d) => d.id));
@@ -338,12 +383,14 @@ export default function SearchScreen({ onTrackPress }) {
           if (existingIds.has(k)) next.add(k);
         });
       });
+      scItems.forEach((sc) => {
+        const k = trackKey(sc);
+        if (existingIds.has(k)) next.add(k);
+      });
       if (next.size > 0) {
         setDownloadedIds((prev) => new Set([...prev, ...next]));
       }
-    } catch {
-      // Non-critical - worst case the button just re-shows "Download"
-    }
+    } catch {}
   };
 
   const downloadTrack = async (track) => {
@@ -407,18 +454,116 @@ export default function SearchScreen({ onTrackPress }) {
     }
   };
 
+  // SoundCloud track play with DRM / fallback handler
+  const playSoundCloudTrack = async (item) => {
+    const key = trackKey(item);
+    if (downloadingKey) return;
+    setResolvingIds((prev) => new Set(prev).add(key));
+    try {
+      const track = await resolveMusicTrack(item);
+      onTrackPress && onTrackPress(track);
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (/protected|drm/i.test(msg)) {
+        // Automatically search YouTube for title + creator
+        try {
+          const searchQ = `${item.title || ""} ${item.artist || ""}`.trim();
+          const ytRaw = await searchThroth(searchQ);
+          const ytList = cleanSearch(ytRaw).filter((i) => i.url && i.duration >= 60 && i.duration <= 720);
+          
+          if (ytList.length > 0) {
+            const targetDur = item.duration || 180;
+            const best = ytList.find((y) => Math.abs((y.duration || 0) - targetDur) / targetDur <= 0.2) || ytList[0];
+            
+            Alert.alert("Playing from YouTube", "SoundCloud track is protected (DRM). Playing YouTube version instead.");
+            
+            const streamInfo = await lightningExtract(best.url, "audio", "medium");
+            if (streamInfo && streamInfo.stream_url) {
+              const ytTrack = {
+                provider: "youtube",
+                id: best.id,
+                type: "audio",
+                title: streamInfo.title || best.title,
+                artist: best.uploader,
+                artwork: best.thumbnail,
+                duration: best.duration,
+                downloadable: true,
+                download_url: streamInfo.stream_url,
+                stream_url: streamInfo.stream_url,
+              };
+              onTrackPress && onTrackPress(ytTrack);
+              return;
+            }
+          }
+        } catch (subErr) {
+          console.warn("SoundCloud fallback to YT failed:", subErr);
+        }
+        Alert.alert("Protected Track", "This SoundCloud track is DRM-protected and no matching YouTube version was found.");
+      } else {
+        setError(friendlyError(e, "Could not play SoundCloud track"));
+      }
+    } finally {
+      setResolvingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  };
+
+  // SoundCloud download with musicDownloadThroth + fallback
+  const downloadSoundCloudTrack = async (item) => {
+    const key = trackKey(item);
+    if (downloadingKey) return;
+    setDownloadingKey(key);
+    setDownloadProgress(0);
+    startDownload(key, { title: item.title });
+
+    try {
+      const outDir = FileSystem.documentDirectory;
+      const res = await musicDownloadThroth(item.url, item.title, outDir);
+      // res returns { path, format_id }
+      if (!res || !res.path) throw new Error("Download failed");
+
+      let localUri = res.path;
+      await saveDownloadToSharedStorage(localUri);
+
+      const entry = {
+        id: key,
+        type: "audio",
+        title: item.title,
+        artist: item.artist,
+        artwork: item.artwork,
+        localUri,
+        duration: item.duration || 0,
+        source: "soundcloud",
+        source_url: item.url,
+        fromSearch: true,
+        addedAt: Date.now(),
+      };
+      const existing = await getDownloads();
+      await saveDownloads([...existing, entry]);
+      setDownloadedIds((prev) => new Set(prev).add(key));
+    } catch (err) {
+      const msg = String(err && err.message || err);
+      if (/protected|drm/i.test(msg)) {
+        Alert.alert("Protected Track", "This SoundCloud track is DRM-protected (protected).");
+      } else if (!isCancelled(key)) {
+        setError(friendlyError(err, "Download failed"));
+      }
+    } finally {
+      setDownloadingKey(null);
+      if (!isCancelled(key)) finishDownload(key);
+    }
+  };
+
   const openQualitySheet = (ytItem) => { setShowAllFormats(false); setSheetItem(ytItem); };
   const closeQualitySheet = () => setSheetItem(null);
 
-  // Resolves the tapped YouTube result at a specific format/quality (chosen
-  // in the sheet) and either plays it or downloads it.
   const resolveAtQuality = async (ytItem, option) => {
     const id = `${ytItem.id}-${option.key}`;
     setResolvingIds((prev) => new Set(prev).add(id));
     try {
-      // Same call PasteUrlScreen uses for its ytdlp path - lightningExtract
-      // already unwraps the backend's { ok, data } envelope correctly,
-      // unlike the raw fetch this used to do here.
       return await lightningExtract(ytItem.url, option.mode, option.quality);
     } catch (err) {
       setError(friendlyError(err, "Could not load that track"));
@@ -514,9 +659,6 @@ export default function SearchScreen({ onTrackPress }) {
         source: "youtube",
         fromSearch: true,
         addedAt: Date.now(),
-        // Durable link for re-extraction (e.g. group playlists on other
-        // devices) - NOT streamInfo.stream_url, which is a short-lived
-        // relay link tied to this one /extract job and will die later.
         source_url: ytItem.url || `https://youtu.be/${ytItem.id}`,
       };
       await addDownloadEntry(entry);
@@ -532,9 +674,6 @@ export default function SearchScreen({ onTrackPress }) {
   const openBatchQualitySheet = () => setBatchSheetOpen(true);
   const closeBatchQualitySheet = () => setBatchSheetOpen(false);
 
-  // Runs through every selected YouTube result at one chosen quality,
-  // one at a time - resolves, downloads, saves, then moves to the next.
-  // A single failed track doesn't stop the rest of the batch.
   const handleBatchDownload = async (option) => {
     closeBatchQualitySheet();
     const items = ytResults.filter((yt) => selectedIds.has(yt.id));
@@ -601,6 +740,55 @@ export default function SearchScreen({ onTrackPress }) {
     setSelectedIds(new Set());
   };
 
+  const renderSoundCloudRow = (item) => {
+    const key = trackKey(item);
+    const isDownloading = downloadingKey === key;
+    const isDownloaded = downloadedIds.has(key);
+    const isResolving = resolvingIds.has(key);
+
+    return (
+      <View key={key} style={styles.glassCard}>
+        <TouchableOpacity
+          style={styles.rowBody}
+          onPress={() => playSoundCloudTrack(item)}
+        >
+          <Image source={item.artwork ? { uri: item.artwork } : undefined} style={styles.rowArt} />
+          <View style={styles.rowTextWrap}>
+            <Text numberOfLines={2} style={styles.rowTitle}>{item.title}</Text>
+            <View style={styles.rowMetaRow}>
+              <Text numberOfLines={1} style={styles.rowArtist}>{item.artist}</Text>
+              <Text style={styles.providerBadge}>SOUNDCLOUD</Text>
+            </View>
+          </View>
+          <Text style={styles.rowDuration}>{formatDuration(item.duration)}</Text>
+        </TouchableOpacity>
+
+        {isDownloading || isResolving ? (
+          <View style={[dlStyles.btn, dlStyles.btnBusy]}>
+            {isDownloading ? (
+              <Text style={dlStyles.btnPct}>{Math.round(downloadProgress * 100)}</Text>
+            ) : (
+              <ActivityIndicator color={ACCENT} size="small" />
+            )}
+          </View>
+        ) : isDownloaded ? (
+          <TouchableOpacity onPress={() => onTrackPress && onTrackPress(item)} style={[dlStyles.btn, dlStyles.btnDone]}>
+            <Ionicons name="checkmark" size={20} color="#fff" />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            onPress={() => downloadSoundCloudTrack(item)}
+            disabled={!!downloadingKey}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={[dlStyles.btn, !!downloadingKey && { opacity: 0.4 }]}
+          >
+            <Ionicons name="arrow-down" size={20} color={ACCENT_ON} />
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
   const renderYoutubeRow = (ytItem, isTop) => {
     const isSelected = selectedIds.has(ytItem.id);
     const selecting = selectedIds.size > 0;
@@ -650,6 +838,7 @@ export default function SearchScreen({ onTrackPress }) {
                 <Text numberOfLines={1} style={[styles.rowArtist, { flexShrink: 1 }]}>
                   {ytItem.uploader} · {formatDuration(ytItem.duration)}
                 </Text>
+                <Text style={styles.providerBadge}>YOUTUBE</Text>
                 {kind === "movie" && <Text style={styles.providerBadge}>MOVIE</Text>}
                 {kind === "mix" && <Text style={styles.providerBadge}>MIX</Text>}
               </View>
@@ -742,22 +931,30 @@ export default function SearchScreen({ onTrackPress }) {
     <View style={styles.root}>
       <HomeBackground />
       
-      
       <ScrollView onScroll={(e) => reportScrollY(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Search</Text>
+
+        {/* Source Selector */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={chipStyles.row} contentContainerStyle={chipStyles.rowContent}>
+          {SOURCES.map((s) => (
+            <TouchableOpacity key={s.key} onPress={() => setSource(s.key)} style={[chipStyles.chip, source === s.key && chipStyles.chipOn]}>
+              <Text style={[chipStyles.chipText, source === s.key && chipStyles.chipTextOn]}>{s.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
 
         <View style={styles.inputRow}>
           <TextInput
             value={query}
             onChangeText={(t) => { setQuery(t); setShowSuggest(true); }}
             onBlur={() => setTimeout(() => setShowSuggest(false), 150)}
-            onSubmitEditing={runSearch}
-            placeholder="Search..."
-            placeholderTextColor="rgba(255,255,255,0.5)"
+            onSubmitEditing={() => runSearch()}
+            placeholder="Search songs, artists..."
+            placeholderTextColor={TEXT_SECONDARY}
             returnKeyType="search"
             style={styles.input}
           />
-          <TouchableOpacity onPress={runSearch} style={styles.searchButton}>
+          <TouchableOpacity onPress={() => runSearch()} style={styles.searchButton}>
             <Text style={styles.searchButtonText}>Search</Text>
           </TouchableOpacity>
         </View>
@@ -797,8 +994,9 @@ export default function SearchScreen({ onTrackPress }) {
         {loading && <ActivityIndicator color={ORCHID} style={{ marginTop: 24 }} />}
 
         {!!error && <Text style={styles.errorText}>{error}</Text>}
+        {!!throthBothNote && <Text style={styles.noteText}>{throthBothNote}</Text>}
 
-        {!loading && searched && !error && categoryEntries.length === 0 && ytResults.length === 0 && (
+        {!loading && searched && !error && categoryEntries.length === 0 && ytResults.length === 0 && scResults.length === 0 && (
           <Text style={styles.emptyText}>No results for "{query}".</Text>
         )}
 
@@ -840,9 +1038,18 @@ export default function SearchScreen({ onTrackPress }) {
           </View>
         )}
 
+        {/* SoundCloud Results */}
+        {scResults.length > 0 && (
+          <View style={{ marginTop: 20 }}>
+            <Text style={styles.sectionTitle}>SoundCloud Results</Text>
+            {scResults.map(renderSoundCloudRow)}
+          </View>
+        )}
+
+        {/* YouTube Results */}
         {ytResults.length > 0 && (
           <View style={{ marginTop: 20 }}>
-
+            {source === "both" && <Text style={styles.sectionTitle}>YouTube Results</Text>}
             {selectedIds.size > 0 && (
               <View style={styles.batchBar}>
                 {batchRunning ? (
@@ -864,7 +1071,6 @@ export default function SearchScreen({ onTrackPress }) {
             )}
 
             {(() => {
-              // Sort results into groups using your existing classifyVideo()
               const groups = { songs: [], mixes: [], movies: [] };
               ytResults.forEach((yt) => {
                 const k = classifyVideo(yt);
@@ -906,7 +1112,7 @@ export default function SearchScreen({ onTrackPress }) {
         ))}
       </ScrollView>
 
-      {/* ---------- Quality/format picker sheet ---------- */}
+      {/* Quality/format picker sheet */}
       <Modal visible={sheetVisible} transparent animationType="fade" onRequestClose={closeQualitySheet}>
         <Pressable style={StyleSheet.absoluteFill} onPress={closeQualitySheet}>
           <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
@@ -962,7 +1168,7 @@ export default function SearchScreen({ onTrackPress }) {
         </View>
       </Modal>
 
-      {/* ---------- Batch download quality/format picker ---------- */}
+      {/* Batch download quality/format picker */}
       <Modal visible={batchSheetOpen} transparent animationType="fade" onRequestClose={closeBatchQualitySheet}>
         <Pressable style={StyleSheet.absoluteFill} onPress={closeBatchQualitySheet}>
           <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
@@ -988,19 +1194,14 @@ export default function SearchScreen({ onTrackPress }) {
   );
 }
 
-const TOP_PAD = ((require("react-native").StatusBar.currentHeight) || 24) + 32; // real status-bar height
+const TOP_PAD = ((require("react-native").StatusBar.currentHeight) || 24) + 32;
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: JET_BLACK },
   content: { paddingTop: TOP_PAD, paddingHorizontal: 20, paddingBottom: 150 },
 
-  orb: { position: "absolute", borderRadius: 999, backgroundColor: ORCHID },
-  orb1: { top: -60, left: -60, width: 250, height: 250, opacity: 0.1 },
-  orb2: { bottom: 120, right: -70, width: 300, height: 300, opacity: 0.07 },
-  orb3: { top: 380, left: 40, width: 200, height: 200, opacity: 0.05 },
+  title: { color: TEXT_PRIMARY, fontSize: 28, fontWeight: "700", letterSpacing: -0.5, marginBottom: 16 },
 
-  title: { color: TEXT_PRIMARY, fontSize: 28, fontWeight: "700", letterSpacing: -0.5, marginBottom: 20 },
-
-  inputRow: { flexDirection: "row", gap: 10 },
+  inputRow: { flexDirection: "row", gap: 10, marginTop: 4 },
   input: {
     flex: 1,
     backgroundColor: GLASS_BG,
@@ -1015,33 +1216,6 @@ const styles = StyleSheet.create({
   searchButton: { backgroundColor: ACCENT, borderRadius: 20, paddingHorizontal: 20, justifyContent: "center" },
   searchButtonText: { color: ACCENT_ON, fontWeight: "700", fontSize: 14 },
 
-  suggestBox: {
-    backgroundColor: "rgba(29,29,29,0.95)",
-    borderWidth: 1,
-    borderColor: GLASS_BORDER,
-    borderRadius: 16,
-    marginTop: 8,
-    overflow: "hidden",
-  },
-  suggestRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: GLASS_BORDER,
-  },
-  suggestText: { color: TEXT_PRIMARY, fontSize: 14 },
-
-  hint: { color: TEXT_SECONDARY, fontSize: 13, marginTop: 24, textAlign: "center" },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 24 },
-  sourceChip: {
-    backgroundColor: GLASS_BG,
-    borderWidth: 1,
-    borderColor: GLASS_BORDER,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  sourceChipText: { color: TEXT_SECONDARY, fontSize: 12, fontWeight: "600" },
   suggestWrap: {
     marginTop: 10,
     borderRadius: 24,
@@ -1097,6 +1271,16 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     marginTop: 16,
   },
+  noteText: {
+    color: TEXT_PRIMARY,
+    backgroundColor: "rgba(139,61,255,0.25)",
+    borderWidth: 1,
+    borderColor: GLASS_BORDER,
+    padding: 12,
+    borderRadius: 14,
+    marginTop: 16,
+    fontSize: 13,
+  },
 
   sectionTitle: {
     color: ORCHID,
@@ -1151,15 +1335,15 @@ const styles = StyleSheet.create({
   rowArt: { width: 56, height: 56, borderRadius: 12, backgroundColor: GLASS_BG, marginRight: 14 },
   rowTextWrap: { flex: 1, marginRight: 8 },
   rowTitle: { color: TEXT_PRIMARY, fontWeight: "600", fontSize: 15, marginBottom: 4 },
-  rowMetaRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  rowMetaRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   rowArtist: { color: TEXT_SECONDARY, fontSize: 13, flexShrink: 1 },
   providerBadge: {
     color: ORCHID,
     fontSize: 10,
     fontWeight: "700",
-    backgroundColor: "rgba(229,189,223,0.15)",
+    backgroundColor: "rgba(139,61,255,0.15)",
     borderWidth: 1,
-    borderColor: "rgba(229,189,223,0.2)",
+    borderColor: "rgba(139,61,255,0.2)",
     borderRadius: 4,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -1186,14 +1370,15 @@ const styles = StyleSheet.create({
   sheetCard: {
     width: "100%",
     maxWidth: 380,
-    backgroundColor: "rgba(29,29,29,0.9)",
+    backgroundColor: "rgba(24,19,34,0.95)",
     borderWidth: 1,
     borderColor: GLASS_BORDER,
-    borderRadius: 22,
+    borderRadius: 24,
     padding: 20,
   },
-  sheetTitle: { color: TEXT_PRIMARY, fontSize: 16, fontWeight: "700" },
-  sheetSubtitle: { color: TEXT_SECONDARY, fontSize: 12, marginTop: 4, marginBottom: 16 },
+  sheetTitle: { color: TEXT_PRIMARY, fontSize: 16, fontWeight: "700", marginBottom: 6 },
+  sheetSubtitle: { color: TEXT_SECONDARY, fontSize: 13, marginBottom: 16 },
+  sheetLink: { color: ORCHID, fontSize: 13, fontWeight: "700", marginBottom: 8 },
   sheetOptionRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1202,16 +1387,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: GLASS_BORDER,
   },
-  sheetOptionLabel: { color: TEXT_PRIMARY, fontSize: 13, fontWeight: "600", flex: 1, marginRight: 10 },
-  sheetOptionActions: { flexDirection: "row", gap: 8 },
-  sheetActionButton: {
-    borderWidth: 1,
-    borderColor: GLASS_BORDER,
-    backgroundColor: GLASS_BG_FOCUS,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  sheetLink: { color: ACCENT, fontSize: 12, fontWeight: "700" },
-  sheetActionText: { color: ORCHID, fontSize: 12, fontWeight: "700" },
+  sheetOptionLabel: { color: TEXT_PRIMARY, fontSize: 14, flex: 1, marginRight: 12 },
+  sheetOptionActions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  sheetActionButton: { backgroundColor: ACCENT, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
+  sheetActionText: { color: ACCENT_ON, fontSize: 12, fontWeight: "700" },
 });

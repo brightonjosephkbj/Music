@@ -11,13 +11,9 @@ import { finalizeDownload } from '../services/mediaConvert';
 import { addDownloadEntry } from '../data/libraryStorage';
 import { saveDownloadToSharedStorage } from '../data/mediaLibrarySave';
 import { buildLibraryFilename } from '../utils/libraryFileNaming';
-import CastAvatar from '../components/tv/CastAvatar';
 import { Skel } from '../components/tv/Skeleton';
 import { C } from '../components/tv/tvTheme';
 
-// Movie detail, drawn over the TV screen. Watch Now plays through the app's
-// player (onTrackPress -> App.js playTrack); Download uses the DownloadsContext
-// pipeline exactly like SearchScreen.
 export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -50,7 +46,6 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
     }
   }, [movie.link]);
 
-  // Popular items have no cast/duration: fetch them on open.
   useEffect(() => {
     if (!movie.cast || !movie.cast.length || !movie.duration) loadInfo();
   }, [movie, loadInfo]);
@@ -60,7 +55,7 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
     setWatchBusy(true);
     setActionError(null);
     try {
-      const url = toStreamUrl(await extractMovieThroth(movie.link)); // resolve right before playing
+      const url = toStreamUrl(await extractMovieThroth(movie.link));
       if (!url) throw new Error('No stream URL');
       onTrackPress && onTrackPress({
         provider: 'throth',
@@ -72,7 +67,13 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
         stream_url: url,
       });
     } catch (e) {
-      if (alive.current) setActionError(friendlyError(e, 'Could not start the movie'));
+      if (alive.current) {
+        try {
+          setActionError(friendlyError(e, 'Could not start the movie'));
+        } catch (err) {
+          setActionError('Could not start the movie');
+        }
+      }
     } finally {
       if (alive.current) setWatchBusy(false);
     }
@@ -129,7 +130,13 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
       if (alive.current) setDl({ phase: 'done', pct: 1 });
     } catch (e) {
       if (!started || !isCancelled(key)) {
-        if (alive.current) setActionError(friendlyError(e, 'Download failed'));
+        if (alive.current) {
+          try {
+            setActionError(friendlyError(e, 'Download failed'));
+          } catch (err) {
+            setActionError('Download failed');
+          }
+        }
       }
       if (alive.current) setDl({ phase: 'idle', pct: 0 });
     } finally {
@@ -144,6 +151,8 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
     dl.phase === 'downloading' ? `${Math.round(dl.pct * 100)}%` :
     dl.phase === 'done' ? 'Saved' : 'Download';
 
+  const hasUpdate = infoError ? needsUpdate(infoError) : false;
+
   return (
     <View style={s.root}>
       <ScrollView contentContainerStyle={{ paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
@@ -157,15 +166,14 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
 
         <View style={s.pad}>
           <Text style={s.title}>{movie.movie_name}</Text>
-          <View style={s.chipRow}>
-            {loadingInfo && !dur ? <Skel style={{ width: 70, height: 26, borderRadius: 13 }} /> : null}
-            {!!dur && (
+          {!!dur && (
+            <View style={s.chipRow}>
               <View style={s.chip}>
                 <Ionicons name="time-outline" size={13} color={C.text} />
                 <Text style={s.chipText}>{dur}</Text>
               </View>
-            )}
-          </View>
+            </View>
+          )}
 
           <View style={s.btnRow}>
             <TouchableOpacity style={[s.watch, watchBusy && { opacity: 0.7 }]} onPress={watch} disabled={watchBusy} activeOpacity={0.85}>
@@ -181,21 +189,25 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
 
           {(loadingInfo || info.cast.length > 0 || infoError) && <Text style={s.section}>Cast</Text>}
           {loadingInfo && !info.cast.length ? (
-            <View style={{ flexDirection: 'row' }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {[0, 1, 2, 3].map((i) => (
-                <View key={i} style={{ width: 76, alignItems: 'center', marginRight: 10 }}>
-                  <Skel style={{ width: 60, height: 60, borderRadius: 30 }} />
-                  <Skel style={{ width: 52, height: 9, marginTop: 8, borderRadius: 4 }} />
-                </View>
+                <Skel key={i} style={{ width: 80, height: 32, borderRadius: 16 }} />
               ))}
             </View>
           ) : info.cast.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {info.cast.map((n, i) => <CastAvatar key={`${n}-${i}`} name={n} />)}
-            </ScrollView>
+            <View style={s.castWrap}>
+              {info.cast.map((n, i) => (
+                <View key={`${n}-${i}`} style={s.castChip}>
+                  <Text style={s.castText}>{n}</Text>
+                </View>
+              ))}
+            </View>
           ) : infoError ? (
-            <TouchableOpacity onPress={needsUpdate(infoError) ? undefined : loadInfo}>
-              <Text style={s.muted}>{needsUpdate(infoError) ? 'Update the app to see the cast.' : 'Cast could not be loaded. Tap to retry.'}</Text>
+            <TouchableOpacity style={s.errorBox} onPress={hasUpdate ? undefined : loadInfo}>
+              <Ionicons name="alert-circle-outline" size={18} color={C.danger} />
+              <Text style={s.errorBoxText}>
+                {hasUpdate ? 'Update the app to see the cast.' : 'Cast could not be loaded. Tap to retry.'}
+              </Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -224,6 +236,10 @@ const s = StyleSheet.create({
   dlText: { color: C.text, fontSize: 14, fontWeight: '700' },
   error: { color: C.danger, fontSize: 13, textAlign: 'center', marginTop: 12 },
   section: { color: C.text, fontSize: 17, fontWeight: '800', marginTop: 28, marginBottom: 12 },
-  muted: { color: C.muted, fontSize: 13 },
+  castWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  castChip: { backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  castText: { color: C.text, fontSize: 13, fontWeight: '600' },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,80,80,0.12)', borderWidth: 1, borderColor: 'rgba(255,80,80,0.3)', borderRadius: 14, padding: 12 },
+  errorBoxText: { color: C.danger, fontSize: 13, flex: 1 },
   back: { position: 'absolute', left: 14, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(14,11,20,0.7)', alignItems: 'center', justifyContent: 'center' },
 });

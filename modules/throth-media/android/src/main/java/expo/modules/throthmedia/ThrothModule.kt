@@ -33,6 +33,7 @@ class ThrothModule : Module() {
   external fun nativeMovieDetails(movieUrl: String): String
   external fun nativeMusicSearch(query: String): String
   external fun nativeMusicStream(trackUrl: String): String
+  external fun nativeMusicDownload(trackUrl: String, title: String, outDir: String): String
 
   override fun definition() = ModuleDefinition {
     Name("ThrothMedia")
@@ -143,6 +144,14 @@ class ThrothModule : Module() {
       Thread {
         try { promise.resolve(nativeMusicStream(trackUrl)) }
         catch (t: Throwable) { promise.reject("E_THROTH_MUSIC_STREAM", t.message ?: "music stream failed", t) }
+      }.start()
+      Unit
+    }
+
+    AsyncFunction("musicDownload") { trackUrl: String, title: String, outDir: String, promise: Promise ->
+      Thread {
+        try { promise.resolve(nativeMusicDownload(trackUrl, title, outDir)) }
+        catch (t: Throwable) { promise.reject("E_THROTH_MUSIC_DOWNLOAD", t.message ?: "music download failed", t) }
       }.start()
       Unit
     }
