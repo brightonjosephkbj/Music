@@ -12,7 +12,8 @@
         "UIBackgroundModes": [
           "audio"
         ]
-      }
+      },
+      "bundleIdentifier": "com.anonymous.b24sound"
     },
     "android": {
       "package": "com.anonymous.b24sound",
@@ -113,7 +114,8 @@
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
             "useLegacyPackaging": true,
-            "minSdkVersion": 29
+            "minSdkVersion": 29,
+            "enableMinifyInReleaseBuilds": true
           }
         }
       ],

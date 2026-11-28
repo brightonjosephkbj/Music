@@ -90,26 +90,28 @@ function withCefriumAndroid(config) {
       contents += `\nallprojects {\n    repositories {\n        google()\n        mavenCentral()\n        ${allprojectsRepo}\n    }\n}\n`;
     }
 
-    // Keep Kotlin compilation aligned with Android Java's JVM 17 target using KGP 2.2.0 compilerOptions extension API with verification.
+    // Keep Kotlin compilation aligned with Android Java's JVM 17 target using pluginManager.withPlugin callbacks.
     const kotlinJvmTargetConfig = `
 subprojects {
-    afterEvaluate { project ->
-        if (project.pluginManager.hasPlugin("org.jetbrains.kotlin.android") || project.pluginManager.hasPlugin("kotlin-android")) {
-            project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask.class).configureEach { task ->
-                task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-            }
-            project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile.class).configureEach { task ->
-                task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    project.pluginManager.withPlugin("kotlin-android") {
+        project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask.class).configureEach { task ->
+            task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+            task.doFirst {
+                def target = task.compilerOptions.jvmTarget.getOrNull()
+                if (target == null || target.toString() != "JVM_17") {
+                    throw new GradleException("GradleException: Task " + task.path + " has invalid JVM target: " + target)
+                }
             }
         }
     }
-}
-gradle.buildFinished {
-    allprojects { proj ->
-        proj.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask.class).all { task ->
-            def target = task.compilerOptions.jvmTarget.getOrNull()
-            if (target != null && target.toString() != "JVM_17" && target.toString() != "17") {
-                throw new GradleException("Verification failed: Task \${task.path} targets JVM \${target} instead of JVM 17!")
+    project.pluginManager.withPlugin("org.jetbrains.kotlin.android") {
+        project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask.class).configureEach { task ->
+            task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+            task.doFirst {
+                def target = task.compilerOptions.jvmTarget.getOrNull()
+                if (target == null || target.toString() != "JVM_17") {
+                    throw new GradleException("GradleException: Task " + task.path + " has invalid JVM target: " + target)
+                }
             }
         }
     }
