@@ -247,6 +247,16 @@ jobs:
           print("Release signing configured successfully.")
           PY
 
+      - name: Add swap and show resources
+        run: |
+          nproc
+          free -h
+          sudo fallocate -l 6G /swapfile2 || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=6144
+          sudo chmod 600 /swapfile2
+          sudo mkswap /swapfile2
+          sudo swapon /swapfile2
+          free -h
+
       - name: Build signed release APK
         working-directory: android
         env:
@@ -258,6 +268,15 @@ jobs:
             -x lintVitalAnalyzeRelease \
             -PreactNativeArchitectures=arm64-v8a \
             --stacktrace
+
+      - name: Gradle daemon diagnostics
+        if: failure()
+        run: |
+          free -h || true
+          sudo dmesg 2>/dev/null | grep -i -E "out of memory|killed process" | tail -5 || true
+          ls ~/.gradle/daemon/*/ 2>/dev/null | head || true
+          tail -n 60 ~/.gradle/daemon/*/daemon-*.out.log 2>/dev/null || true
+          ls android/hs_err_pid*.log android/*.hprof 2>/dev/null || true
 
       - name: Verify APK signature and certificate
         working-directory: android
