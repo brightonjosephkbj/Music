@@ -1,0 +1,22 @@
+name: OTA publish
+on:
+  workflow_dispatch:
+jobs:
+  ota:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: npm ci --no-audit --no-fund
+      - run: pip install requests
+      - run: python publish_expo_update.py
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EXPO_UPDATES_ADMIN_KEY: ${{ secrets.EXPO_UPDATES_ADMIN_KEY }}
