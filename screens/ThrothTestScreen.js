@@ -16,13 +16,14 @@ import {
   searchMoviesThroth,
   extractMovieThroth,
 } from '../modules/throth-media';
+import { probe720pstream, ScraperHost } from '../utils/webviewScraper';
 
 export default function ThrothTestScreen() {
   // Browser & Controller state
   const browserRef = useRef(null);
   const controller = useRef(new ThrothBrowserController(browserRef)).current;
   
-  const [browserUrl, setBrowserUrl] = useState('https://example.com');
+  const [browserUrl, setBrowserUrl] = useState('https://720pstream.cx');
   const [customHtml, setCustomHtml] = useState(
     '<html><body><h2>ThrothBrowserView Test</h2><script>console.log("Hello from console log!"); console.error("Hello from console error!");</script><button onclick="window.ReactNativeWebView.postMessage(JSON.stringify({type:\'ping\', text:\'bridge working\'}))">Send Bridge Message</button></body></html>'
   );
@@ -31,6 +32,10 @@ export default function ThrothTestScreen() {
   const [lastMsg, setLastMsg] = useState('');
   const [evalScriptInput, setEvalScriptInput] = useState('document.title');
   const [evalResultDisplay, setEvalResultDisplay] = useState('');
+
+  // Probe state
+  const [loadingProbe, setLoadingProbe] = useState(false);
+  const [probeResult, setProbeResult] = useState('');
 
   // Native JNI State
   const [searchQuery, setSearchQuery] = useState('action');
@@ -47,6 +52,23 @@ export default function ThrothTestScreen() {
 
   const addLog = (msg) => {
     setLogs((prev) => [new Date().toLocaleTimeString() + ': ' + msg, ...prev.slice(0, 35)]);
+  };
+
+  const handleRunProbe = async () => {
+    setLoadingProbe(true);
+    setProbeResult('');
+    addLog('Starting 720pstream probe...');
+    try {
+      const res = await probe720pstream();
+      const txt = JSON.stringify(res, null, 2);
+      setProbeResult(txt);
+      addLog('720pstream probe completed successfully');
+    } catch (err) {
+      setProbeResult(`Error: ${err.message}`);
+      addLog(`720pstream probe failed: ${err.message}`);
+    } finally {
+      setLoadingProbe(false);
+    }
   };
 
   // 1. Native JNI Function Tests
@@ -137,6 +159,22 @@ export default function ThrothTestScreen() {
       <Text style={styles.header}>Throth & ThrothBrowserView Integration Test</Text>
 
       {/* SECTION 1: Native JNI Tests (Separated) */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>0. 720pstream.cx JS Probe (Debug)</Text>
+        <Text style={styles.infoText}>
+          Loads 720pstream.cx and a discovered event page via WebView scraper, dumping raw evidence, links, iframes, media sources, and network requests.
+        </Text>
+        <TouchableOpacity style={styles.button} onPress={handleRunProbe} disabled={loadingProbe}>
+          {loadingProbe ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Run 720pstream Probe</Text>}
+        </TouchableOpacity>
+        {probeResult !== '' && (
+          <View style={{ marginTop: 8 }}>
+            <Text style={styles.subHeader}>Probe Results JSON:</Text>
+            <Text style={styles.resultBox}>{probeResult}</Text>
+          </View>
+        )}
+      </View>
+
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>1. Native JNI Throth Functions</Text>
         <Text style={styles.infoText}>

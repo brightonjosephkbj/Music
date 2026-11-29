@@ -4,6 +4,14 @@ import { WebView, WebViewProps } from 'react-native-webview';
 
 const ThrothMedia = requireNativeModule('ThrothMedia');
 
+// Throth's movie search drives a WebView over DevTools; release builds have WebView
+// debugging off by default, so switch it on once when the module loads.
+let __throthDebugOn = false;
+try {
+  ThrothMedia.setWebContentsDebuggingEnabled(true);
+  __throthDebugOn = true;
+} catch (e) {}
+
 function parseNativeResult<T>(json: string): T {
   const result = JSON.parse(json);
 

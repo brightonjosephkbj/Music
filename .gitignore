@@ -61,3 +61,8 @@ keystore_base64.txt
 native/b24audio/target
 modules/b24-media/android/src/main/jniLibs/
 native/b24audio/build.log
+dist_ota_expo/
+*.bak*
+
+# Rust build artifacts
+**/target/

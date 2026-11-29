@@ -56,6 +56,7 @@ import { registerQueueActions } from "./services/queueBridge";
 import { updateNowPlayingWidget } from "./widget/nowPlayingWidgetHelpers";
 import { fetchLyrics, activeLyricIndex } from "./services/lyricsClient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ScraperHost } from './utils/webviewScraper';
 
 // Position updates re-render App several times a second. These keep the heavy
 // screens from re-rendering on every tick: memoized screens + callbacks whose
@@ -712,6 +713,7 @@ export default function App() {
   // Tabs are ALWAYS mounted; drawer pages (settings, AI, inbox...) are drawn over them.
   const tabsEl = (
     <NavigationContainer independent ref={tabsNavRef}>
+      <ScraperHost />
       <MainTabs
         playTrack={stablePlayTrack}
         goToDrawerScreen={goToDrawerScreen}

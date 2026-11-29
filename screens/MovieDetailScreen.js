@@ -1,3 +1,5 @@
+import { detailsAny, seriesAny } from '../utils/movieSource';
+import SeriesPicker from '../components/tv/SeriesPicker';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, Text, Image, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet, BackHandler, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,6 +15,7 @@ import { saveDownloadToSharedStorage } from '../data/mediaLibrarySave';
 import { buildLibraryFilename } from '../utils/libraryFileNaming';
 import { Skel } from '../components/tv/Skeleton';
 import { C } from '../components/tv/tvTheme';
+import { scrapeMovie } from '../utils/webviewScraper';
 
 export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
   const insets = useSafeAreaInsets();
@@ -25,6 +28,45 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
   const [dl, setDl] = useState({ phase: 'idle', pct: 0 });
   const [actionError, setActionError] = useState(null);
   const alive = useRef(true);
+  const isSeries = movie.type === 'series';
+  const [series, setSeries] = useState(null);
+  const [seriesBusy, setSeriesBusy] = useState(false);
+  const [seriesErr, setSeriesErr] = useState(null);
+  const [epUrl, setEpUrl] = useState(isSeries ? movie.link : null);
+  const [epLabel, setEpLabel] = useState(movie.episode ? movie.episode.replace('.', '') : '');
+  const playLink = isSeries && epUrl ? epUrl : movie.link;
+  const playTitle = isSeries && epLabel ? movie.movie_name + ' ' + epLabel : movie.movie_name;
+
+  useEffect(() => {
+    if (!isSeries) return;
+    setSeriesBusy(true);
+    seriesAny(movie.link).then((d) => {
+      if (!alive.current) return;
+      setSeries(d);
+      const cur = (d.episodes || []).find((e) => e.current);
+      if (cur) { setEpUrl(cur.url); setEpLabel('S' + (d.season || 1) + 'E' + cur.n); }
+    }).catch((e) => { if (alive.current) setSeriesErr(e); })
+      .finally(() => { if (alive.current) setSeriesBusy(false); });
+  }, [movie.link]);
+
+  const pickEpisode = (e) => {
+    setEpUrl(e.url);
+    setEpLabel('S' + ((series && series.season) || 1) + 'E' + e.n);
+    setActionError(null);
+  };
+  const pickSeason = async (sn) => {
+    setSeriesBusy(true); setSeriesErr(null);
+    try {
+      const d = await seriesAny(sn.url);
+      if (!alive.current) return;
+      if (!d.episodes || !d.episodes.length) throw new Error('No episodes');
+      setSeries({ ...d, seasons: d.seasons && d.seasons.length ? d.seasons : (series ? series.seasons : []) });
+      const first = d.episodes[0];
+      setEpUrl(first.url);
+      setEpLabel('S' + (d.season || sn.n) + 'E' + first.n);
+    } catch (e) { if (alive.current) setSeriesErr(e); }
+    finally { if (alive.current) setSeriesBusy(false); }
+  };
 
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
@@ -33,10 +75,11 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
   }, [onClose]);
 
   const loadInfo = useCallback(async () => {
+    if (movie.type === 'series') return;
     setLoadingInfo(true);
     setInfoError(null);
     try {
-      const d = cleanDetails(await movieDetailsThroth(movie.link));
+      const d = cleanDetails(await detailsAny(movie.link));
       if (!alive.current) return;
       setInfo((p) => ({ cast: d.cast.length ? d.cast : p.cast, duration: d.duration || p.duration }));
     } catch (e) {
@@ -55,13 +98,13 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
     setWatchBusy(true);
     setActionError(null);
     try {
-      const url = toStreamUrl(await extractMovieThroth(movie.link));
+      const url = await resolveStream(playLink);
       if (!url) throw new Error('No stream URL');
       onTrackPress && onTrackPress({
         provider: 'throth',
-        id: movie.link,
+        id: playLink,
         type: 'video',
-        title: movie.movie_name,
+        title: playTitle,
         artist: formatMovieDuration(info.duration),
         artwork: movie.poster,
         stream_url: url,
@@ -81,18 +124,18 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
 
   const download = async () => {
     if (dl.phase !== 'idle') return;
-    const key = 'throth-' + String(movie.link).replace(/[^a-zA-Z0-9]/g, '').slice(-40);
+    const key = 'throth-' + String(playLink).replace(/[^a-zA-Z0-9]/g, '').slice(-40);
     setActionError(null);
     setDl({ phase: 'resolving', pct: 0 });
     let started = false;
     let saved = false;
     try {
-      const url = toStreamUrl(await extractMovieThroth(movie.link));
+      const url = await resolveStream(playLink);
       if (!url) throw new Error('No stream URL');
-      startDownload(key, { title: movie.movie_name });
+      startDownload(key, { title: playTitle });
       started = true;
       if (alive.current) setDl({ phase: 'downloading', pct: 0 });
-      let localUri = FileSystem.documentDirectory + buildLibraryFilename(movie.movie_name, 'Movie', key, 'mp4');
+      let localUri = FileSystem.documentDirectory + buildLibraryFilename(playTitle, 'Movie', key, 'mp4');
       const resumable = FileSystem.createDownloadResumable(url, localUri, {}, (ev) => {
         const pct = ev.totalBytesExpectedToWrite > 0 ? ev.totalBytesWritten / ev.totalBytesExpectedToWrite : 0;
         if (alive.current) setDl({ phase: 'downloading', pct });
@@ -117,7 +160,7 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
       await addDownloadEntry({
         id: `throth_${Date.now()}`,
         type: 'video',
-        title: movie.movie_name,
+        title: playTitle,
         artist: '',
         artwork: movie.poster,
         localUri,
@@ -185,7 +228,8 @@ export default function MovieDetailScreen({ movie, onClose, onTrackPress }) {
               <Text style={s.dlText}>{dlLabel}</Text>
             </TouchableOpacity>
           </View>
-          {!!actionError && <Text style={s.error}>{actionError}</Text>}
+          {!!actionError && <Text style={s.error}>{isSeries && <SeriesPicker series={series} busy={seriesBusy} error={seriesErr} epUrl={epUrl} onEpisode={pickEpisode} onSeason={pickSeason} />}
+        {actionError}</Text>}
 
           {(loadingInfo || info.cast.length > 0 || infoError) && <Text style={s.section}>Cast</Text>}
           {loadingInfo && !info.cast.length ? (
@@ -243,3 +287,8 @@ const s = StyleSheet.create({
   errorBoxText: { color: C.danger, fontSize: 13, flex: 1 },
   back: { position: 'absolute', left: 14, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(14,11,20,0.7)', alignItems: 'center', justifyContent: 'center' },
 });
+
+async function resolveStream(link) {
+  try { return toStreamUrl(await extractMovieThroth(link)); }
+  catch (e) { return await scrapeMovie(link); }
+}

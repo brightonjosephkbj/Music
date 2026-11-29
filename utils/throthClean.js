@@ -1,3 +1,4 @@
+import { isRawErrors } from './friendlyError';
 // Helpers for cleaning Throth data and handling native errors.
 
 // Fix mojibake ("TimothÃ©e") and double-escaped apostrophes ("O\\'Hara").
@@ -34,17 +35,58 @@ export function cleanMovies(list, { requirePoster = true } = {}) {
     }));
 }
 
-// movieDetailsThroth(link) result -> { cast, duration }
+// movieDetailsThroth(link) result -> { cast, duration, poster }
 export function cleanDetails(d) {
   const x = (d && (d.movie || d.details)) || d || {};
-  return { cast: castNames(x.cast), duration: x.duration || null };
+  return {
+    cast: castNames(x.cast),
+    duration: x.duration || null,
+    poster: (typeof x.poster === 'string' && x.poster.trim()) ? x.poster.trim() : null,
+  };
 }
 
+function ytVideoId(u) {
+  const x = String(u || '');
+  const m = x.match(/[?&]v=([\w-]{6,})/) || x.match(/youtu\.be\/([\w-]{6,})/) || x.match(/\/shorts\/([\w-]{6,})/);
+  return m ? m[1] : null;
+}
+
+// SoundCloud results: add the field names the search rows and downloads read.
 export function cleanTracks(list) {
   if (!Array.isArray(list)) return [];
   return list
     .filter((t) => t && t.url && typeof t.title === 'string')
-    .map((t) => ({ ...t, title: fixText(t.title), creator: fixText(t.creator || '') }));
+    .map((t) => {
+      const creator = fixText(t.creator || '');
+      return {
+        ...t,
+        title: fixText(t.title),
+        creator,
+        id: t.id || t.url,
+        artist: creator,
+        artwork: t.artwork_url || null,
+        duration: t.duration_ms ? Math.round(t.duration_ms / 1000) : 0,
+      };
+    });
+}
+
+// YouTube results from searchThroth -> the shape the YouTube rows already use.
+export function cleanSearch(raw) {
+  const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.results) ? raw.results : []);
+  return list
+    .filter((t) => t && t.url && typeof t.title === 'string')
+    .map((t) => {
+      const creator = fixText(t.creator || '');
+      return {
+        ...t,
+        id: t.id || ytVideoId(t.url) || t.url,
+        title: fixText(t.title),
+        creator,
+        uploader: creator,
+        thumbnail: t.artwork_url || t.thumbnail || null,
+        duration: t.duration_ms ? Math.round(t.duration_ms / 1000) : (t.duration || 0),
+      };
+    });
 }
 
 // extractMovieThroth returns a URL, sometimes as a JSON-quoted string.
@@ -76,6 +118,10 @@ export function needsUpdate(e) {
 }
 
 export function friendlyError(e, fallback) {
+  if (isRawErrors()) {
+    const o = e && e.original ? e.original : e;
+    return String((o && o.message) || o || fallback || 'Unknown error');
+  }
   if (needsUpdate(e)) return 'Update the app to use this feature';
   return (fallback || 'Something went wrong') + '. Please try again.';
 }

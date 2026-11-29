@@ -1,4 +1,4 @@
-import { friendlyError, needsUpdate } from "../utils/friendlyError";
+import { friendlyError } from "../utils/friendlyError";
 import React, { useState, useEffect, useRef } from "react";
 import { Animated as RNAnimated } from "react-native";
 import {
@@ -517,15 +517,16 @@ export default function SearchScreen({ onTrackPress }) {
     if (downloadingKey) return;
     setDownloadingKey(key);
     setDownloadProgress(0);
+    let ok = false;
     startDownload(key, { title: item.title });
 
     try {
-      const outDir = FileSystem.documentDirectory;
+      const outDir = (FileSystem.documentDirectory || "").replace(/^file:\/\//, "") + "throth_downloads/";
       const res = await musicDownloadThroth(item.url, item.title, outDir);
       // res returns { path, format_id }
       if (!res || !res.path) throw new Error("Download failed");
 
-      let localUri = res.path;
+      let localUri = /^file:\/\//.test(res.path) ? res.path : "file://" + res.path;
       await saveDownloadToSharedStorage(localUri);
 
       const entry = {
@@ -544,6 +545,7 @@ export default function SearchScreen({ onTrackPress }) {
       const existing = await getDownloads();
       await saveDownloads([...existing, entry]);
       setDownloadedIds((prev) => new Set(prev).add(key));
+      ok = true;
     } catch (err) {
       const msg = String(err && err.message || err);
       if (/protected|drm/i.test(msg)) {
@@ -553,7 +555,7 @@ export default function SearchScreen({ onTrackPress }) {
       }
     } finally {
       setDownloadingKey(null);
-      if (!isCancelled(key)) finishDownload(key);
+      if (!isCancelled(key)) finishDownload(key, { success: ok });
     }
   };
 
