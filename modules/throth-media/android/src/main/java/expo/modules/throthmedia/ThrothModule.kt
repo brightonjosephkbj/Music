@@ -1,6 +1,7 @@
 package expo.modules.throthmedia
 
 import android.os.Build
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.io.IOException
 import java.io.FileOutputStream
