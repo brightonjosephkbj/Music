@@ -1761,7 +1761,7 @@ export default function LibraryScreen({ onMostPlayedPress, onTrackPress, onSearc
         </View>
       </View>
 
-      {!detailMode && (activeTab === "All Songs" || activeTab === "Playlists" || activeTab === "Artists" || activeTab === "Folders") && (
+      {!detailMode && (activeTab === "Videos" || activeTab === "All Songs" || activeTab === "Playlists" || activeTab === "Artists" || activeTab === "Folders") && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1769,6 +1769,7 @@ export default function LibraryScreen({ onMostPlayedPress, onTrackPress, onSearc
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 }}
         >
           {[
+            { tab: "Videos", label: "Videos" },
             { tab: "All Songs", label: "Songs" },
             { tab: "Playlists", label: "Playlists" },
             { tab: "Artists", label: "Artists" },

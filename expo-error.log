@@ -1,0 +1,72 @@
+npm notice run frontend@1.0.0 npx
+npm notice run 'expo' export --platform android --output-dir dist_ota_expo --no-bytecode
+Bytecode makes the app startup faster, disabling bytecode is highly discouraged and should only be used for debugging purposes.
+Starting Metro Bundler
+
+Android Bundling failed 10033ms index.js (1937 modules)
+Unable to resolve "expo-av" from "components/tv/FootballPlayer.js"
+[0m [90m  5 |[39m } [36mfrom[39m [32m'react-native'[39m[33m;[39m
+ [90m  6 |[39m [36mimport[39m { [33mWebView[39m } [36mfrom[39m [32m'react-native-webview'[39m[33m;[39m
+[31m[1m>[22m[39m[90m  7 |[39m [36mimport[39m { [33mVideo[39m } [36mfrom[39m [32m'expo-av'[39m[33m;[39m
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m  8 |[39m [36mimport[39m { [33mIonicons[39m } [36mfrom[39m [32m'@expo/vector-icons'[39m[33m;[39m
+ [90m  9 |[39m [36mimport[39m { preloadAdBlocker[33m,[39m shouldBlockAd } [36mfrom[39m [32m'../../services/obsidianAdBlocker'[39m[33m;[39m
+ [90m 10 |[39m[0m
+
+Import stack:
+
+ components/tv/FootballPlayer.js
+ | import "expo-av"
+
+ screens/TVScreen.js
+ | import "../components/tv/FootballPlayer"
+
+ app/MainTabs.js
+ | import "../screens/TVScreen"
+
+ App.js
+ | import "./app/MainTabs"
+
+ app/Root.js
+ | import "../App"
+
+ index.js
+ | import "./app/Root"
+
+ 
+ | import "./index"
+
+
+Error: Unable to resolve module expo-av from /data/data/com.termux/files/home/B24music_release/components/tv/FootballPlayer.js: expo-av could not be found within the project or in these directories:
+  node_modules
+[0m [90m  5 |[39m } [36mfrom[39m [32m'react-native'[39m[33m;[39m
+ [90m  6 |[39m [36mimport[39m { [33mWebView[39m } [36mfrom[39m [32m'react-native-webview'[39m[33m;[39m
+[31m[1m>[22m[39m[90m  7 |[39m [36mimport[39m { [33mVideo[39m } [36mfrom[39m [32m'expo-av'[39m[33m;[39m
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m  8 |[39m [36mimport[39m { [33mIonicons[39m } [36mfrom[39m [32m'@expo/vector-icons'[39m[33m;[39m
+ [90m  9 |[39m [36mimport[39m { preloadAdBlocker[33m,[39m shouldBlockAd } [36mfrom[39m [32m'../../services/obsidianAdBlocker'[39m[33m;[39m
+ [90m 10 |[39m[0m
+
+Import stack:
+
+ components/tv/FootballPlayer.js
+ | import "expo-av"
+
+ screens/TVScreen.js
+ | import "../components/tv/FootballPlayer"
+
+ app/MainTabs.js
+ | import "../screens/TVScreen"
+
+ App.js
+ | import "./app/MainTabs"
+
+ app/Root.js
+ | import "../App"
+
+ index.js
+ | import "./app/Root"
+
+ 
+ | import "./index"
+

@@ -1,3 +1,5 @@
+globalThis.__YT_NO_SERVER = true;
+import { ytResolve } from "../utils/webviewScraper";
 // ---------------------------------------------------------------------------
 // "Paste a URL" resolution, client-first: try to find a direct playable
 // media URL by scraping the page's raw HTML ourselves - a plain fetch() run
@@ -216,10 +218,83 @@ export async function searchYoutubeMatch(query) {
 // caller downloads straight from stream_url, which points at Lightning's own
 // /media/<job_id> route. Note: this is a *preview* - it doesn't persist
 // anything server-side. Use remoteFetch() above to actually store a copy.
-export async function lightningExtract(pageUrl, mode = "audio", quality = "medium") {
+async function serverExtract(pageUrl, mode = "audio", quality = "medium") {
   const params = new URLSearchParams({ url: pageUrl, mode, quality });
   const res = await fetch(`${API_BASE}/api/downloads/remote/stream-info?${params.toString()}`, { headers: await authedHeaders() });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || `Server responded ${res.status}`);
   return data.data;
+}
+
+export async function lightningExtract(pageUrl, mode = "audio", quality = "medium") {
+  if (/youtube\.com|youtu\.be/i.test(pageUrl)) {
+    try {
+      const r = await ytResolve(pageUrl, mode);
+      if (r && r.stream_url) {
+        if (await probeStream(r.stream_url)) { console.log("PATH_TAG webview"); return r; }
+        throw new Error("probe failed (" + (globalThis.__ytProbe || "bad bytes") + ")");
+      }
+    } catch (e) {
+      if (globalThis.__YT_NO_SERVER) throw new Error("WebView: " + (e && e.message)); console.warn("webview extract failed, using server:", e && e.message);
+    }
+  }
+  console.log("PATH_TAG server"); if (globalThis.__YT_NO_SERVER && /youtube\.com|youtu\.be/i.test(pageUrl)) throw new Error("WebView: no stream found"); return serverExtract(pageUrl, mode, quality);
+}
+
+// Looks at the first bytes of a media file and says if it is real audio/video.
+function looksLikeMedia(b) {
+  if (!b || b.length < 8) return false;
+  const t4 = String.fromCharCode(b[4], b[5], b[6], b[7]);
+  if (t4 === "ftyp" || t4 === "styp") return true;                    // mp4 / m4a
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return true; // webm
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true;  // mp3 ID3
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return true;          // mp3 frame
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67) return true;  // ogg
+  return false;
+}
+
+// Fetch only the first 1 KB of the stream and check it is really media.
+async function probeStream(url) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), 8000);
+  try {
+    let u = url;
+    if (/[?&]range=/.test(u)) u = u.replace(/([?&])range=[^&]*/, "$1range=0-1023");
+    else u += (u.indexOf("?") < 0 ? "?" : "&") + "range=0-1023";
+    const r = await fetch(u, { signal: c.signal });
+    if (r.status !== 200 && r.status !== 206) {
+      globalThis.__ytProbe = "start http " + r.status; console.warn("yt probe status", r.status);
+      return false;
+    }
+    const b = new Uint8Array(await r.arrayBuffer());
+    const ok = looksLikeMedia(b) && (await probeEnd(url));
+    console.log("yt probe ok:", ok);
+    return ok;
+  } catch (e) {
+    console.warn("yt probe error", e && e.message);
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// Request the LAST 1 KB. Urls that only work for the first ~1 MB fail here.
+async function probeEnd(url) {
+  const m = url.match(/[?&]clen=(\d+)/);
+  if (!m) return true; // cannot tell the length, do not block
+  const total = parseInt(m[1], 10);
+  if (!(total > 4096)) return true;
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), 8000);
+  try {
+    let u = url.replace(/([?&])range=[^&]*/, "");
+    u += (u.indexOf("?") < 0 ? "?" : "&") + "range=" + (total - 1024) + "-" + (total - 1);
+    const r = await fetch(u, { signal: c.signal });
+    globalThis.__ytProbe = "end http " + r.status; console.log("yt probe end status", r.status);
+    return r.status === 200 || r.status === 206;
+  } catch (e) {
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
 }

@@ -1,206 +1,258 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
   ActivityIndicator, FlatList, Modal, SafeAreaView,
-  StyleSheet, Text, TouchableOpacity, View,
+  StyleSheet, Text, TouchableOpacity, View, TextInput,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
 import { preloadAdBlocker, shouldBlockAd } from '../../services/obsidianAdBlocker';
 
 const HOME_URL = 'https://total-sport.org/';
 const ACCENT = '#FF6B6B';
 
-
-// Obsidian football WebView protection
 const AD_HOSTS = [
-  'doubleclick.net',
-  'googlesyndication.com',
-  'googleadservices.com',
-  'adservice.google.com',
-  'popads.net',
-  'popcash.net',
-  'propellerads.com',
-  'onclickads.net',
-  'exoclick.com',
-  'trafficjunky.net',
-  'adsterra.com',
-  'pushground.com',
-  'adnxs.com',
-  'taboola.com',
-  'outbrain.com',
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+  'adservice.google.com', 'popads.net', 'popcash.net', 'propellerads.com',
+  'onclickads.net', 'exoclick.com', 'trafficjunky.net', 'adsterra.com',
+  'pushground.com', 'adnxs.com', 'taboola.com', 'outbrain.com',
 ];
 
 function isBlockedAdUrl(rawUrl) {
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-
-    return AD_HOSTS.some(domain =>
-      host === domain || host.endsWith('.' + domain)
-    );
+    var host = new URL(rawUrl).hostname.toLowerCase();
+    return AD_HOSTS.some(function(domain) {
+      return host === domain || host.endsWith('.' + domain);
+    });
   } catch (_) {
     return false;
   }
 }
 
-function shouldAllowNavigation(request, sourceUrl = HOME_URL) {
-  const url = request?.url || '';
-
+function shouldAllowNavigation(request, sourceUrl) {
+  var url = (request && request.url) || '';
   if (!url) return false;
   if (/^(about:blank|blob:|data:)/i.test(url)) return true;
   if (!/^https?:\/\//i.test(url)) return false;
-
-  return !isBlockedAdUrl(url) && !shouldBlockAd(url, sourceUrl);
+  return !isBlockedAdUrl(url) && !shouldBlockAd(url, sourceUrl || HOME_URL);
 }
 
-const PLAYER_GUARD_SCRIPT = `
-(function () {
-  if (window.__obsidianAdGuard) return true;
-  window.__obsidianAdGuard = true;
+const PLAYER_GUARD_SCRIPT = '(function () {' +
+  'if (window.__obsidianAdGuard) return true;' +
+  'window.__obsidianAdGuard = true;' +
+  'var blocked = ' + JSON.stringify(AD_HOSTS) + ';' +
+  'function isAd(url) {' +
+    'try {' +
+      'var host = new URL(url, location.href).hostname.toLowerCase();' +
+      'return blocked.some(function(domain) {' +
+        'return host === domain || host.endsWith("." + domain);' +
+      '});' +
+    '} catch (_) { return false; }' +
+  '}' +
+  'document.addEventListener("click", function(event) {' +
+    'var node = event.target;' +
+    'while (node && node !== document) {' +
+      'if (node.tagName === "A" && node.href && isAd(node.href)) {' +
+        'event.preventDefault();' +
+        'event.stopPropagation();' +
+        'event.stopImmediatePropagation();' +
+        'return;' +
+      '}' +
+      'node = node.parentElement;' +
+    '}' +
+  '}, true);' +
+  'var originalOpen = window.open;' +
+  'window.open = function(url) {' +
+    'if (!url || isAd(url)) return null;' +
+    'try { window.location.assign(url); } catch (_) {}' +
+    'return null;' +
+  '};' +
+  'true;' +
+'})();';
 
-  var blocked = ${JSON.stringify(AD_HOSTS)};
+const SCAN_SCRIPT = '(function () {' +
+  'if (window.__obsidianFootballFinder) return true;' +
+  'var cursor = 0;' +
+  'var seen = {};' +
+  'var scanning = false;' +
+  'var attempts = 0;' +
+  'function findNext() {' +
+    'if (scanning) return;' +
+    'var links = Array.from(document.querySelectorAll("a[href]"));' +
+    'var items = [];' +
+    'var scanned = 0;' +
+    'scanning = true;' +
+    'while (cursor < links.length && scanned < 60 && items.length < 6) {' +
+      'var a = links[cursor++];' +
+      'scanned++;' +
+      'var href = a.href || "";' +
+      'if (!/redirectus\\.net\\/us\\/us\\.html/i.test(href)) continue;' +
+      'if (seen[href]) continue;' +
+      'var title = (a.innerText || a.textContent || "").replace(/\\s+/g, " ").trim();' +
+      'if (!title) continue;' +
+      'seen[href] = true;' +
+      'var parent = a;' +
+      'for (var i = 0; i < 3 && parent.parentElement; i++) {' +
+        'parent = parent.parentElement;' +
+      '}' +
+      'var context = (parent.innerText || title).replace(/\\s+/g, " ").trim();' +
+      'var status = /\\blive\\b|\\bplaying\\b|\\bnow\\b/i.test(context) ? "LIVE" : "MATCH";' +
+      'items.push({ title: title, url: href, status: status });' +
+    '}' +
+    'window.ReactNativeWebView.postMessage(JSON.stringify({' +
+      'type: "batch",' +
+      'items: items,' +
+      'hasMore: cursor < links.length' +
+    '}));' +
+    'scanning = false;' +
+  '}' +
+  'window.__obsidianFindNext = findNext;' +
+  'window.__obsidianFootballFinder = true;' +
+  'var timer = setInterval(function () {' +
+    'attempts++;' +
+    'var links = Array.from(document.querySelectorAll("a[href]"));' +
+    'var found = links.some(function (a) {' +
+      'return /redirectus\\.net\\/us\\/us\\.html/i.test(a.href || "");' +
+    '});' +
+    'if (found) {' +
+      'clearInterval(timer);' +
+      'findNext();' +
+    '} else if (attempts >= 30) {' +
+      'clearInterval(timer);' +
+      'window.ReactNativeWebView.postMessage(JSON.stringify({' +
+        'type: "diagnostic",' +
+        'page: location.href,' +
+        'title: document.title,' +
+        'links: links.length' +
+      '}));' +
+    '}' +
+  '}, 1000);' +
+'})();';
 
-  function isAd(url) {
-    try {
-      var host = new URL(url, location.href).hostname.toLowerCase();
-      return blocked.some(function(domain) {
-        return host === domain || host.endsWith('.' + domain);
-      });
-    } catch (_) {
-      return false;
-    }
-  }
+const EXTRACTOR_INJECTED_CSS = 
+  'header, nav, footer, .navbar, .site-header, .header-container, .footer-container, ' +
+  '.ads, .ad-container, .advertisement, iframe[src*="ad"], .social-share, ' +
+  'div[class*="menu"], div[class*="sidebar"], div[class*="banner"] {' +
+  '  display: none !important;' +
+  '}' +
+  'body, html, #app, .main-content, .player-container {' +
+  '  background-color: #000000 !important;' +
+  '  margin: 0 !important;' +
+  '  padding: 0 !important;' +
+  '  width: 100% !important;' +
+  '  height: 100% !important;' +
+  '  overflow: auto !important;' +
+  '}' +
+  'iframe, video {' +
+  '  width: 100% !important;' +
+  '  height: 100% !important;' +
+  '  max-height: none !important;' +
+  '  min-height: 400px !important;' +
+  '  border: none !important;' +
+  '  background: #000 !important;' +
+  '}';
 
-  // Stop known advertising links before navigation.
-  document.addEventListener('click', function(event) {
-    var node = event.target;
-
-    while (node && node !== document) {
-      if (node.tagName === 'A' && node.href && isAd(node.href)) {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        return;
-      }
-      node = node.parentElement;
-    }
-  }, true);
-
-  // Prevent advertising popups while keeping legitimate
-  // new-window destinations in the current player.
-  var originalOpen = window.open;
-
-  window.open = function(url) {
-    if (!url || isAd(url)) return null;
-
-    try {
-      window.location.assign(url);
-    } catch (_) {}
-
-    return null;
-  };
-
-  true;
-})();
-true;
-`;
-
-const SCAN_SCRIPT = `
-(function () {
-  if (window.__obsidianFootballFinder) return true;
-
-  var cursor = 0;
-  var seen = {};
-  var scanning = false;
-  var attempts = 0;
-
-  function findNext() {
-    if (scanning) return;
-
-    var links = Array.from(document.querySelectorAll('a[href]'));
-    var items = [];
-    var scanned = 0;
-    scanning = true;
-
-    while (cursor < links.length && scanned < 60 && items.length < 6) {
-      var a = links[cursor++];
-      scanned++;
-
-      var href = a.href || '';
-      if (!/redirectus\\.net\\/us\\/us\\.html/i.test(href)) continue;
-      if (seen[href]) continue;
-
-      var title = (a.innerText || a.textContent || '')
-        .replace(/\\s+/g, ' ').trim();
-      if (!title) continue;
-
-      seen[href] = true;
-
-      var parent = a;
-      for (var i = 0; i < 3 && parent.parentElement; i++) {
-        parent = parent.parentElement;
-      }
-
-      var context = (parent.innerText || title)
-        .replace(/\\s+/g, ' ').trim();
-
-      var status = /\\blive\\b|\\bplaying\\b|\\bnow\\b/i.test(context)
-        ? 'LIVE'
-        : /\\bupcoming\\b|\\bscheduled\\b|\\bkick.?off\\b/i.test(context)
-          ? 'UPCOMING'
-          : 'MATCH';
-
-      items.push({ title: title, url: href, status: status });
-    }
-
-    window.ReactNativeWebView.postMessage(JSON.stringify({
-      type: 'batch',
-      items: items,
-      hasMore: cursor < links.length
-    }));
-
-    scanning = false;
-  }
-
-  window.__obsidianFindNext = findNext;
-  window.__obsidianFootballFinder = true;
-
-  var timer = setInterval(function () {
-    attempts++;
-    var links = Array.from(document.querySelectorAll('a[href]'));
-    var found = links.some(function (a) {
-      return /redirectus\\.net\\/us\\/us\\.html/i.test(a.href || '');
-    });
-
-    if (found) {
-      clearInterval(timer);
-      findNext();
-    } else if (attempts >= 30) {
-      clearInterval(timer);
-      window.ReactNativeWebView.postMessage(JSON.stringify({
-        type: 'diagnostic',
-        page: location.href,
-        title: document.title,
-        links: links.length,
-        samples: links.slice(0, 12).map(function (a) {
-          return { text: (a.innerText || '').trim(), href: a.href };
-        })
-      }));
-    }
-  }, 1000);
-})();
-true;
-`;
-
+const EXTRACTOR_SCRIPT = '(function () {' +
+  'if (window.__obsidianExtractorRunning) return;' +
+  'window.__obsidianExtractorRunning = true;' +
+  'var style = document.createElement("style");' +
+  'style.type = "text/css";' +
+  'style.innerHTML = ' + JSON.stringify(EXTRACTOR_INJECTED_CSS) + ';' +
+  'document.head.appendChild(style);' +
+  'var foundStreams = [];' +
+  'function checkUrl(url) {' +
+    'if (!url) return;' +
+    'if (/(\\.m3u8|\\.mp4|\\.ts|playlist|manifest|m3u8|mpd)/i.test(url)) {' +
+      'if (foundStreams.indexOf(url) === -1) {' +
+        'foundStreams.push(url);' +
+        'window.ReactNativeWebView.postMessage(JSON.stringify({' +
+          'type: "stream_found",' +
+          'url: url' +
+        '}));' +
+      '}' +
+    '}' +
+  '}' +
+  'setInterval(function() {' +
+    'var videos = document.querySelectorAll("video");' +
+    'videos.forEach(function(v) {' +
+      'if (v.src) checkUrl(v.src);' +
+      'if (v.currentSrc) checkUrl(v.currentSrc);' +
+      'var sources = v.querySelectorAll("source");' +
+      'sources.forEach(function(s) { if (s.src) checkUrl(s.src); });' +
+    '});' +
+    'var iframes = document.querySelectorAll("iframe");' +
+    'iframes.forEach(function(f) {' +
+      'if (f.src) checkUrl(f.src);' +
+    '});' +
+  '}, 1500);' +
+  'var origFetch = window.fetch;' +
+  'if (origFetch) {' +
+    'window.fetch = function() {' +
+      'var url = arguments[0];' +
+      'if (typeof url === "string") checkUrl(url);' +
+      'else if (url && url.url) checkUrl(url.url);' +
+      'return origFetch.apply(this, arguments);' +
+    '};' +
+  '}' +
+  'var origOpen = XMLHttpRequest.prototype.open;' +
+  'XMLHttpRequest.prototype.open = function(method, url) {' +
+    'if (typeof url === "string") checkUrl(url);' +
+    'return origOpen.apply(this, arguments);' +
+  '};' +
+  'function deepInspect(doc) {' +
+    'try {' +
+      'var scripts = doc.querySelectorAll("script");' +
+      'scripts.forEach(function(s) {' +
+        'var text = s.textContent || s.innerText || "";' +
+        'var matches = text.match(/https?:\\/\\/[^"' + "'\\s]+\\.(m3u8|mp4|ts|m3u)/gi);" +
+        'if (matches) {' +
+          'matches.forEach(function(m) { checkUrl(m); });' +
+        '}' +
+      '});' +
+      'doc.querySelectorAll("iframe").forEach(function(iframe) {' +
+        'try {' +
+          'if (iframe.contentDocument) deepInspect(iframe.contentDocument);' +
+        '} catch (_) {}' +
+      '});' +
+    '} catch (_) {}' +
+  '}' +
+  'setInterval(function() {' +
+    'deepInspect(document);' +
+  '}, 3000);' +
+  'window.ReactNativeWebView.postMessage(JSON.stringify({' +
+    'type: "extractor_ready",' +
+    'page: location.href' +
+  '}));' +
+'})();';
 
 export default function FootballPlayer({ visible, onClose }) {
   const webViewRef = useRef(null);
 
-  useEffect(() => {
+  useEffect(function() {
     preloadAdBlocker();
   }, []);
 
   const [matches, setMatches] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [streamUrl, setStreamUrl] = useState('');
+
+  const player = useVideoPlayer(null, function(videoPlayer) {
+    videoPlayer.loop = false;
+  });
+
+  useEffect(function() {
+    if (streamUrl) {
+      player.replaceAsync({ uri: streamUrl })
+        .then(function() { player.play(); })
+        .catch(function(error) {
+          console.warn('[Obsidian Video Player]', error);
+        });
+    } else {
+      player.pause();
+    }
+  }, [streamUrl, player]);
+
+  const [webViewReady, setWebViewReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [findingMore, setFindingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -208,37 +260,41 @@ export default function FootballPlayer({ visible, onClose }) {
   const [diagnostic, setDiagnostic] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const retry = useCallback(() => {
+  const retry = useCallback(function() {
     setMatches([]);
     setSelected(null);
+    setStreamUrl('');
+    setWebViewReady(false);
     setLoading(true);
     setFindingMore(false);
     setHasMore(false);
     setError(false);
     setDiagnostic(null);
-    setReloadKey(v => v + 1);
+    setReloadKey(function(v) { return v + 1; });
   }, []);
 
-  const handleMessage = event => {
+  const handleMessage = function(event) {
     try {
-      const message = JSON.parse(event.nativeEvent.data);
+      var message = JSON.parse(event.nativeEvent.data);
 
-      if (message.type === 'diagnostic') {
+      if (message.type === 'stream_found') {
+        console.log('[Obsidian Stream Extractor] Found stream:', message.url);
+        if (message.url && !streamUrl) {
+          setStreamUrl(message.url);
+        }
+      } else if (message.type === 'extractor_ready') {
+        console.log('[Obsidian Extractor Ready on]:', message.page);
+        setWebViewReady(true);
+      } else if (message.type === 'diagnostic') {
         setDiagnostic(message);
         setLoading(false);
         setFindingMore(false);
-        setHasMore(false);
-      } else if (message.type === 'player_inspect') {
-        console.log('[Obsidian Player Inspection]', JSON.stringify(message, null, 2));
-        setDiagnostic(message);
       } else if (message.type === 'batch') {
-        const incoming = Array.isArray(message.items) ? message.items : [];
-
-        setMatches(previous => {
-          const known = new Set(previous.map(item => item.url));
-          return previous.concat(incoming.filter(item => !known.has(item.url)));
+        var incoming = Array.isArray(message.items) ? message.items : [];
+        setMatches(function(previous) {
+          var known = new Set(previous.map(function(item) { return item.url; }));
+          return previous.concat(incoming.filter(function(item) { return !known.has(item.url); }));
         });
-
         setHasMore(Boolean(message.hasMore));
         setLoading(false);
         setFindingMore(false);
@@ -247,115 +303,68 @@ export default function FootballPlayer({ visible, onClose }) {
     } catch (_) {
       setLoading(false);
       setFindingMore(false);
-      setError(true);
     }
   };
 
-  const findMore = () => {
+  const findMore = function() {
     if (!hasMore || findingMore || !webViewRef.current) return;
-
     setFindingMore(true);
-    webViewRef.current.injectJavaScript(
-      'window.__obsidianFindNext && window.__obsidianFindNext(); true;'
+    webViewRef.current.injectJavaScript('window.__obsidianFindNext && window.__obsidianFindNext(); true;');
+  };
+
+  const closePlayer = function() {
+    setSelected(null);
+    setStreamUrl('');
+    setWebViewReady(false);
+  };
+
+  const renderMatch = function({ item }) {
+    return (
+      <TouchableOpacity
+        style={styles.matchCard}
+        onPress={function() {
+          setSelected(item);
+          setStreamUrl('');
+          setWebViewReady(false);
+        }}
+        activeOpacity={0.75}
+      >
+        <View style={styles.matchInfo}>
+          <View style={styles.matchTop}>
+            <View style={styles.sportLabel}>
+              <Ionicons name="football-outline" size={13} color={ACCENT} />
+              <Text style={styles.sportText}>FOOTBALL</Text>
+            </View>
+            <Text style={[styles.status, item.status === 'LIVE' && styles.liveStatus]}>
+              {item.status}
+            </Text>
+          </View>
+          <Text style={styles.matchTitle} numberOfLines={2}>{item.title}</Text>
+        </View>
+        <Ionicons name="play-circle" size={30} color={ACCENT} />
+      </TouchableOpacity>
     );
   };
 
-  const startPlayback = useCallback(() => {
-    if (!webViewRef.current) return;
-
-    const script = `
-      (function () {
-        var report = {
-          type: 'player_inspect',
-          page: location.href,
-          title: document.title,
-          frames: [],
-          videos: []
-        };
-
-        function inspect(doc, depth) {
-          if (!doc || depth > 3) return;
-
-          Array.from(doc.querySelectorAll('iframe')).forEach(function(frame) {
-            report.frames.push({
-              src: frame.src,
-              title: frame.title,
-              width: frame.clientWidth,
-              height: frame.clientHeight
-            });
-
-            try {
-              if (frame.contentDocument) inspect(frame.contentDocument, depth + 1);
-            } catch (_) {}
-          });
-
-          Array.from(doc.querySelectorAll('video')).forEach(function(video) {
-            report.videos.push({
-              src: video.src,
-              currentSrc: video.currentSrc,
-              readyState: video.readyState,
-              paused: video.paused,
-              width: video.clientWidth,
-              height: video.clientHeight
-            });
-          });
-        }
-
-        inspect(document, 0);
-        window.ReactNativeWebView.postMessage(JSON.stringify(report));
-      })();
-      true;
-    `;
-
-    webViewRef.current.injectJavaScript(script);
-  }, []);
-
-  const closePlayer = () => setSelected(null);
-
-  const renderMatch = ({ item }) => (
-    <TouchableOpacity
-      style={styles.matchCard}
-      onPress={() => setSelected(item)}
-      activeOpacity={0.75}
-    >
-      <View style={styles.matchInfo}>
-        <View style={styles.matchTop}>
-          <View style={styles.sportLabel}>
-            <Ionicons name="football-outline" size={13} color={ACCENT} />
-            <Text style={styles.sportText}>FOOTBALL</Text>
+  const listFooter = function() {
+    return (
+      <View style={styles.footer}>
+        {findingMore ? (
+          <View style={styles.findingMore}>
+            <ActivityIndicator size="small" color={ACCENT} />
+            <Text style={styles.footerText}>Finding more matches…</Text>
           </View>
-          <Text style={[
-            styles.status,
-            item.status === 'LIVE' && styles.liveStatus,
-          ]}>
-            {item.status}
-          </Text>
-        </View>
-        <Text style={styles.matchTitle} numberOfLines={2}>
-          {item.title}
-        </Text>
+        ) : hasMore ? (
+          <TouchableOpacity onPress={findMore} style={styles.moreButton}>
+            <Ionicons name="add-circle-outline" size={18} color="#111" />
+            <Text style={styles.moreButtonText}>Find more matches</Text>
+          </TouchableOpacity>
+        ) : matches.length > 0 ? (
+          <Text style={styles.footerText}>You've reached the end.</Text>
+        ) : null}
       </View>
-      <Ionicons name="play-circle" size={30} color={ACCENT} />
-    </TouchableOpacity>
-  );
-
-  const listFooter = () => (
-    <View style={styles.footer}>
-      {findingMore ? (
-        <View style={styles.findingMore}>
-          <ActivityIndicator size="small" color={ACCENT} />
-          <Text style={styles.footerText}>Finding more matches…</Text>
-        </View>
-      ) : hasMore ? (
-        <TouchableOpacity onPress={findMore} style={styles.moreButton}>
-          <Ionicons name="add-circle-outline" size={18} color="#111" />
-          <Text style={styles.moreButtonText}>Find more matches</Text>
-        </TouchableOpacity>
-      ) : matches.length > 0 ? (
-        <Text style={styles.footerText}>You've reached the end.</Text>
-      ) : null}
-    </View>
-  );
+    );
+  };
 
   return (
     <Modal
@@ -378,7 +387,7 @@ export default function FootballPlayer({ visible, onClose }) {
               {selected ? selected.title : 'Live Football'}
             </Text>
             <Text style={styles.subtitle}>
-              {selected ? 'Match player' : 'Live matches and fixtures'}
+              {selected ? (streamUrl ? 'Playback controlled by Obsidian' : 'Embedded Live Match Webview') : 'Live matches and fixtures'}
             </Text>
           </View>
 
@@ -389,43 +398,90 @@ export default function FootballPlayer({ visible, onClose }) {
 
         {selected ? (
           <View style={styles.playerContainer}>
-            <View style={styles.playerStage}>
-              <WebView
-                ref={webViewRef}
+            {streamUrl ? (
+              <View style={styles.nativePlayerWrapper}>
+                <VideoView
+                    player={player}
+                    style={styles.nativeVideo}
+                    nativeControls
+                    contentFit="contain"
+                  />
+                <View style={styles.urlBar}>
+                  <TextInput
+                    style={styles.urlInput}
+                    value={streamUrl}
+                    editable={false}
+                    selectTextOnFocus
+                  />
+                  <TouchableOpacity
+                    style={styles.resetExtractButton}
+                    onPress={function() { setStreamUrl(''); }}
+                  >
+                    <Ionicons name="reload" size={16} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+                <TouchableOpacity
+                  style={styles.switchSourceButton}
+                  onPress={function() { setStreamUrl(''); }}
+                >
+                  <Ionicons name="browsers-outline" size={16} color="#fff" />
+                  <Text style={styles.switchSourceText}>Show WebView</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.extractorWrapper}>
+                <WebView
+                  ref={webViewRef}
                   onMessage={handleMessage}
-                key={selected.url}
-                source={{ uri: selected.url }}
-                onShouldStartLoadWithRequest={request =>
-                  shouldAllowNavigation(request, selected.url)
-                }
-                injectedJavaScriptBeforeContentLoaded={PLAYER_GUARD_SCRIPT}
-                style={styles.compactWebview}
-                pointerEvents="none"
-                javaScriptEnabled
-                domStorageEnabled
-                allowsFullscreenVideo
-                mediaPlaybackRequiresUserAction={false}
-                setSupportMultipleWindows={false}
-              />
-            </View>
-
-            <TouchableOpacity
-              style={styles.playMatchButton}
-              onPress={startPlayback}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Play match"
-            >
-              <Ionicons name="play-circle" size={28} color="#111" />
-              <Text style={styles.playMatchText}>PLAY MATCH</Text>
-            </TouchableOpacity>
-
-            <Text style={styles.playerHint}>
-              Playback controlled by Obsidian
-            </Text>
+                  key={selected.url}
+                  source={{ uri: selected.url }}
+                  onShouldStartLoadWithRequest={function(request) { return shouldAllowNavigation(request, selected.url); }}
+                  injectedJavaScriptBeforeContentLoaded={PLAYER_GUARD_SCRIPT}
+                  injectedJavaScript={EXTRACTOR_SCRIPT}
+                  style={styles.fullscreenWebView}
+                  javaScriptEnabled
+                  domStorageEnabled
+                  allowsFullscreenVideo
+                  mediaPlaybackRequiresUserAction={false}
+                  setSupportMultipleWindows={false}
+                />
+                {!webViewReady && (
+                  <View style={styles.extractingOverlay}>
+                    <ActivityIndicator size="large" color={ACCENT} />
+                    <Text style={styles.extractingText}>Loading live stream...</Text>
+                    <Text style={styles.extractingSubtext}>Embedding player & removing site header</Text>
+                  </View>
+                )}
+                
+                <View style={styles.playerBottomBar}>
+                  <TouchableOpacity
+                    style={styles.playMatchButton}
+                    onPress={function() {
+                      if (streamUrl) return;
+                      var ref = webViewRef.current;
+                      if (ref) {
+                        ref.injectJavaScript(
+                          '(function() {' +
+                          '  var v = document.querySelector("video");' +
+                          '  if (v && v.src) {' +
+                          '    window.ReactNativeWebView.postMessage(JSON.stringify({ type: "stream_found", url: v.src }));' +
+                          '  }' +
+                          '})();' +
+                          'true;'
+                        );
+                      }
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.playMatchButtonText}>PLAY MATCH</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.playbackFooterText}>Playback controlled by Obsidian</Text>
+                </View>
+              </View>
+            )}
           </View>
         ) : (
-          <>
+          <React.Fragment>
             <WebView
               key={reloadKey}
               ref={webViewRef}
@@ -437,18 +493,7 @@ export default function FootballPlayer({ visible, onClose }) {
               domStorageEnabled
               injectedJavaScript={SCAN_SCRIPT}
               onMessage={handleMessage}
-              onError={() => {
-                setLoading(false);
-                setFindingMore(false);
-                setError(true);
-              }}
-              onHttpError={event => {
-                if (event.nativeEvent.statusCode >= 400) {
-                  setLoading(false);
-                  setFindingMore(false);
-                  setError(true);
-                }
-              }}
+              onError={function() { setLoading(false); setFindingMore(false); setError(true); }}
             />
 
             <View style={styles.listHeader}>
@@ -472,42 +517,19 @@ export default function FootballPlayer({ visible, onClose }) {
             ) : matches.length === 0 ? (
               <View style={styles.center}>
                 <Ionicons name="football-outline" size={38} color="#888" />
-                <Text style={styles.message}>
-                  {hasMore ? 'No matches in this section yet.' : 'No match links found.'}
-                </Text>
-                <Text style={styles.helper}>
-                  {hasMore
-                    ? 'Continue scanning the next section.'
-                    : 'The provider may have changed its match page.'}
-                </Text>
-                {diagnostic && (
-                  <Text selectable style={styles.diagnostic}>
-                    Page: {diagnostic.page}
-                    {"\n"}Title: {diagnostic.title}
-                    {"\n"}Links found: {diagnostic.links}
-                    {"\n"}Sample links: {JSON.stringify(diagnostic.samples, null, 2)}
-                  </Text>
-                )}
-                {hasMore && !findingMore && (
-                  <TouchableOpacity onPress={findMore} style={styles.retryButton}>
-                    <Text style={styles.retryText}>Find more matches</Text>
-                  </TouchableOpacity>
-                )}
-                {findingMore && (
-                  <ActivityIndicator color={ACCENT} style={{ marginTop: 18 }} />
-                )}
+                <Text style={styles.message}>No match links found.</Text>
               </View>
             ) : (
               <FlatList
                 data={matches}
-                keyExtractor={item => item.url}
+                keyExtractor={function(item) { return item.url; }}
                 renderItem={renderMatch}
                 ListFooterComponent={listFooter}
                 contentContainerStyle={styles.list}
                 showsVerticalScrollIndicator={false}
               />
             )}
-          </>
+          </React.Fragment>
         )}
       </SafeAreaView>
     </Modal>
@@ -524,23 +546,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#292929',
   },
-  headerButton: {
-    width: 42,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  headerButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   heading: { flex: 1, paddingHorizontal: 8 },
   title: { color: '#fff', fontSize: 17, fontWeight: '800' },
   subtitle: { color: '#888', fontSize: 11, marginTop: 3 },
-  hiddenWebView: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    opacity: 0,
-    top: 0,
-    left: 0,
-  },
+  hiddenWebView: { position: 'absolute', width: 1, height: 1, opacity: 0, top: 0, left: 0 },
   listHeader: {
     paddingHorizontal: 18,
     paddingTop: 22,
@@ -572,89 +582,106 @@ const styles = StyleSheet.create({
     marginBottom: 9,
   },
   sportLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  sportText: {
-    color: '#999',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
+  sportText: { color: '#999', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   status: { color: '#aaa', fontSize: 10, fontWeight: '800' },
   liveStatus: { color: ACCENT },
   matchTitle: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  playerContainer: {
-    flex: 1,
-    backgroundColor: '#080808',
-    padding: 16,
-  },
-  playerStage: {
-    height: 190,
-    width: '100%',
-    overflow: 'hidden',
-    borderRadius: 14,
-    backgroundColor: '#000',
+  playerContainer: { flex: 1, backgroundColor: '#080808', position: 'relative' },
+  nativePlayerWrapper: { flex: 1, width: '100%', backgroundColor: '#000', position: 'relative' },
+  nativeVideo: { flex: 1, width: '100%', height: '100%' },
+  urlBar: {
+    position: 'absolute',
+    bottom: 20,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.85)',
+    borderRadius: 12,
+    padding: 8,
     borderWidth: 1,
-    borderColor: '#292929',
+    borderColor: '#333',
+    gap: 8,
   },
-  compactWebview: {
+  urlInput: {
     flex: 1,
-    backgroundColor: '#000',
+    color: '#fff',
+    fontSize: 11,
+    paddingHorizontal: 8,
+  },
+  resetExtractButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#333',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchSourceButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  switchSourceText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  extractorWrapper: { flex: 1, position: 'relative', backgroundColor: '#000' },
+  fullscreenWebView: { flex: 1, backgroundColor: '#000' },
+  extractingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#080808',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    zIndex: 10,
+  },
+  extractingText: { color: '#fff', fontSize: 16, fontWeight: '800', marginTop: 16 },
+  extractingSubtext: { color: '#888', fontSize: 12, marginTop: 6, textAlign: 'center' },
+  playerBottomBar: {
+    padding: 16,
+    backgroundColor: '#0c0c0c',
+    borderTopWidth: 1,
+    borderTopColor: '#222',
+    alignItems: 'center',
   },
   playMatchButton: {
-    minHeight: 62,
-    marginTop: 20,
-    borderRadius: 16,
-    backgroundColor: ACCENT,
-    flexDirection: 'row',
+    width: '100%',
+    height: 52,
+    backgroundColor: '#FF6B6B',
+    borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 11,
+    shadowColor: '#FF6B6B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
   },
-  playMatchText: {
-    color: '#111',
-    fontSize: 17,
+  playMatchButtonText: {
+    color: '#000',
+    fontSize: 16,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 1.2,
   },
-  playerHint: {
-    color: '#888',
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 12,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 28,
-  },
-  message: {
-    color: '#ddd',
-    fontSize: 15,
+  playbackFooterText: {
+    color: '#777',
+    fontSize: 11,
+    marginTop: 10,
     fontWeight: '600',
-    marginTop: 14,
-    textAlign: 'center',
   },
-  helper: {
-    color: '#888',
-    fontSize: 12,
-    marginTop: 7,
-    textAlign: 'center',
-  },
-  retryButton: {
-    marginTop: 20,
-    backgroundColor: ACCENT,
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-    borderRadius: 22,
-  },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
+  message: { color: '#ddd', fontSize: 15, fontWeight: '600', marginTop: 14, textAlign: 'center' },
+  retryButton: { marginTop: 20, backgroundColor: ACCENT, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22 },
   retryText: { color: '#111', fontWeight: '800' },
   footer: { alignItems: 'center', paddingVertical: 18 },
-  findingMore: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-  },
+  findingMore: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
   footerText: { color: '#888', fontSize: 12 },
   moreButton: {
     flexDirection: 'row',

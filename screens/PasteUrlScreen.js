@@ -1,3 +1,5 @@
+import { Alert as SpotifyAlert } from "react-native";
+import { downloadTrackFromSoundCloud, runPool } from "../services/spotifyChain";
 import { friendlyError } from "../utils/friendlyError";
 import React, { useState, useEffect } from "react";
 import {
@@ -286,67 +288,36 @@ export default function PasteUrlScreen({ onTrackPress, onBack }) {
       setSpotifyPlaylistId(playlistId);
     }
 
-    for (let i = 0; i < tracksToRun.length; i++) {
-      const track = tracksToRun[i];
-      setSpotifyBatchProgress({ current: i + 1, total: tracksToRun.length });
+    const SPOTIFY_CONCURRENCY = 2; // set to 1 for one by one
+    let doneCount = 0;
+    const failedSongs = [];
+    let lock = Promise.resolve();
+    const withLock = (fn) => { const run = lock.then(fn, fn); lock = run.catch(() => {}); return run; };
 
+    await runPool(tracksToRun, SPOTIFY_CONCURRENCY, async (track) => {
       const dlKey = `spotify_${playlistId}_${track._key}`;
       startDownload(dlKey, { title: `${track.artist} - ${track.title}` });
-
       try {
-        const match = await searchYoutubeMatch(`${track.artist} ${track.title}`);
-        if (!match) {
-          console.warn(`No YouTube match found for "${track.title}" by ${track.artist}`);
-          continue;
-        }
-
-        const streamInfo = await lightningExtract(match.url, option.mode || "audio", option.quality);
-        if (isCancelled(dlKey)) continue;
-
-        let localUri = FileSystem.documentDirectory + buildLibraryFilename(track.title, track.artist, dlKey, streamInfo.ext || option.ext);
-
-        const downloadResumable = FileSystem.createDownloadResumable(
-          streamInfo.stream_url,
-          localUri,
-          {},
-          (progressEvent) => {
-            const pct =
-              progressEvent.totalBytesExpectedToWrite > 0
-                ? progressEvent.totalBytesWritten / progressEvent.totalBytesExpectedToWrite
-                : 0;
-            updateProgress(dlKey, pct);
-          }
-        );
-        registerControls(dlKey, {
-          pause: () => downloadResumable.pauseAsync().catch(() => {}),
-          resume: () => downloadResumable.resumeAsync().catch(() => {}),
-          cancel: () => downloadResumable.pauseAsync().catch(() => {}),
-        });
-
-        await downloadResumable.downloadAsync();
-        if (isCancelled(dlKey)) continue;
-        localUri = await finalizeDownload(localUri, option.mode);
-        await saveDownloadToSharedStorage(localUri);
-
-        const entryId = dlKey;
+        const r = await downloadTrackFromSoundCloud(track);
+        if (isCancelled(dlKey)) return;
         const entry = {
-          id: entryId,
-          type: option.mode === "video" ? "video" : "audio",
+          id: dlKey,
+          type: "audio",
           title: track.title,
           artist: track.artist,
           artwork: track.album_art || spotifyPlaylist.art,
-          localUri,
-          duration: Math.round((track.duration_ms || 0) / 1000),
+          localUri: r.localUri,
+          duration: r.duration || Math.round((track.duration_ms || 0) / 1000),
           source: "spotify",
-          source_url: match.url || null,
+          source_url: r.source_url || null,
           spotifyId: track.spotify_id || null,
           addedAt: Date.now(),
         };
-
-        const existing = await getDownloads();
-        await saveDownloads([...existing, entry]);
-        await addTrackToPlaylist(playlistId, entryId);
-
+        await withLock(async () => {
+          const all = await getDownloads();
+          await saveDownloads([...all, entry]);
+          await addTrackToPlaylist(playlistId, dlKey);
+        });
         setSpotifyPlaylist((prev) => {
           if (!prev) return prev;
           return {
@@ -355,12 +326,22 @@ export default function PasteUrlScreen({ onTrackPress, onBack }) {
           };
         });
       } catch (err) {
-        console.warn(`Spotify track download failed for "${track.title}":`, err);
+        failedSongs.push(`${track.artist} - ${track.title}`);
+        console.warn(`Spotify track failed for "${track.title}":`, err && err.message);
       } finally {
+        doneCount += 1;
+        setSpotifyBatchProgress({ current: doneCount, total: tracksToRun.length });
         finishDownload(dlKey);
       }
-    }
+    });
 
+    if (failedSongs.length > 0) {
+      SpotifyAlert.alert(
+        `${failedSongs.length} song(s) not found`,
+        failedSongs.slice(0, 12).join("\n") + (failedSongs.length > 12 ? "\n..." : "") +
+          "\n\nThey stay selected, press Download to retry.",
+      );
+    }
     setSpotifyBatchRunning(false);
   };
 

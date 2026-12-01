@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { ytHook, ytId } from './ytHook';
 
 const UA = 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -139,14 +140,14 @@ export function ScraperHost() {
   const [job, setJob] = useState(null);
   useEffect(() => { host = setJob; return () => { host = null; }; }, []);
   if (!job) return null;
-  const hook = job.phase === 'page' ? PAGE_HOOK : job.phase === 'embed' ? EMBED_HOOK : null;
+  const hook = job.phase === 'yt' ? ytHook(job.vid, job.mode) : job.phase === 'page' ? PAGE_HOOK : job.phase === 'embed' ? EMBED_HOOK : null;
   const script = job.phase === 'script' ? wrapScript(job.script) : null;
   return (
     <View pointerEvents="none" style={{ position: 'absolute', width: 1, height: 1, opacity: 0, top: 0, left: 0 }}>
       <WebView
         key={job.id + job.phase}
         source={{ uri: job.url, headers: job.referer ? { Referer: job.referer } : undefined }}
-        userAgent={UA}
+        userAgent={job && job.phase === 'yt' ? undefined : UA}
         javaScriptEnabled
         domStorageEnabled
         mediaPlaybackRequiresUserAction={false}
@@ -165,6 +166,7 @@ export function ScraperHost() {
             else if (m.embed && job.phase === 'page') {
               setJob({ id: job.id, phase: 'embed', url: m.embed, referer: job.url });
             } else if (m.url && job.phase === 'embed') cur.resolve(m.url);
+              else if (m.yt && job.phase === 'yt') cur.resolve(m.yt);
           } catch (_) {}
         }}
         onError={() => cur && cur.reject(new Error('webview load failed'))}
@@ -514,3 +516,9 @@ export async function probe720pstream() {
   };
 }
 
+
+export function ytResolve(videoUrl, mode = 'audio', timeoutMs = 20000) {
+  const vid = ytId(videoUrl);
+  if (!vid) return Promise.reject(new Error('not a youtube url'));
+  return enqueue(() => runJob({ phase: 'yt', url: 'https://m.youtube.com/watch?v=' + vid, vid, mode }, timeoutMs));
+}

@@ -1,3 +1,4 @@
+import * as FSG from 'expo-file-system/legacy';
 import * as FileSystem from "expo-file-system/legacy";
 
 // Biggest file we convert on the phone. Anything larger is kept as it is
@@ -70,7 +71,7 @@ async function finalizeAudio(localUri) {
 
 // Call right after a download finishes. Converts non-mp4 videos to mp4 in
 // place (same file name). Never throws: on any problem the original file stays.
-export async function finalizeDownload(localUri, mode) {
+async function finalizeDownloadInner(localUri, mode) {
   try {
     if (mode === "audio") return await finalizeAudio(localUri);
     if (mode !== "video" || !native || !native.videoToMp4) return localUri;
@@ -96,4 +97,44 @@ export async function finalizeDownload(localUri, mode) {
     console.log("finalizeDownload failed, keeping original:", e && e.message);
   }
   return localUri;
+}
+
+function mediaMagicOk(b) {
+  if (!b || b.length < 8) return false;
+  const t4 = String.fromCharCode(b[4], b[5], b[6], b[7]);
+  if (t4 === "ftyp" || t4 === "styp") return true;
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return true;
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true;
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return true;
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67) return true;
+  if (b[0] === 0x47) return true; // mpeg-ts
+  return false;
+}
+
+async function assertPlayable(path) {
+  const info = await FSG.getInfoAsync(path);
+  if (!info.exists || !info.size || info.size < 2000) {
+    await FSG.deleteAsync(path, { idempotent: true }).catch(() => {});
+    throw new Error("Download failed: empty file (" + (info.size || 0) + " bytes)");
+  }
+  const b64 = await FSG.readAsStringAsync(path, {
+    encoding: FSG.EncodingType.Base64, position: 0, length: 12,
+  });
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (!mediaMagicOk(bytes)) {
+    await FSG.deleteAsync(path, { idempotent: true }).catch(() => {});
+    let peek = "";
+    try {
+      const t = await FSG.readAsStringAsync(path, { encoding: FSG.EncodingType.UTF8, position: 0, length: 80 });
+      peek = String(t).replace(/\s+/g, " ");
+    } catch (e) {}
+    throw new Error("Download failed: not media (" + info.size + " bytes) " + peek);
+  }
+}
+
+export async function finalizeDownload(path, mode) {
+  await assertPlayable(path);
+  return finalizeDownloadInner(path, mode);
 }
