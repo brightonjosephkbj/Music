@@ -52,20 +52,26 @@ async function finalizeAudio(localUri) {
     ? localUri.replace(/\.[^./]+$/, "")
     : localUri;
   const outUri = base + ".mp3";
-  if (outUri === localUri) return localUri;
+  const inPlace = outUri === localUri;
+  const target = inPlace ? localUri + ".conv.mp3" : outUri;
 
   try {
-    await FileSystem.deleteAsync(outUri, { idempotent: true });
-    await native.audioToMp3(localUri, outUri, AUDIO_MP3_KBPS);
-    const out = await FileSystem.getInfoAsync(outUri);
+    await FileSystem.deleteAsync(target, { idempotent: true });
+    await native.audioToMp3(localUri, target, AUDIO_MP3_KBPS);
+    const out = await FileSystem.getInfoAsync(target);
     if (out.exists && out.size > 0) {
       await FileSystem.deleteAsync(localUri, { idempotent: true });
-      return outUri;
+      if (inPlace) { await FileSystem.moveAsync({ from: target, to: localUri }); return localUri; }
+      return target;
     }
   } catch (e) {
     console.log("audio convert failed, keeping original:", e && e.message);
   }
-  await FileSystem.deleteAsync(outUri, { idempotent: true });
+  await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
+  if (inPlace) {
+    const m4a = base + ".m4a";
+    try { await FileSystem.moveAsync({ from: localUri, to: m4a }); return m4a; } catch (e) {}
+  }
   return localUri;
 }
 

@@ -1,6 +1,12 @@
 package expo.modules.throthmedia
 
 import android.os.Build
+import java.util.concurrent.TimeUnit
+import java.io.IOException
+import java.io.FileOutputStream
+import okhttp3.Request
+import okhttp3.OkHttpClient
+import android.net.Uri
 import android.webkit.WebView
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
@@ -144,6 +150,61 @@ class ThrothModule : Module() {
       Thread {
         try { promise.resolve(nativeMusicStream(trackUrl)) }
         catch (t: Throwable) { promise.reject("E_THROTH_MUSIC_STREAM", t.message ?: "music stream failed", t) }
+      }.start()
+      Unit
+    }
+
+    AsyncFunction("youtubeDownload") { streamUrl: String, destinationUri: String, headersJson: String, promise: Promise ->
+      Thread {
+        try {
+          val uri = Uri.parse(destinationUri)
+          if (uri.scheme != "file") {
+            throw IOException("Destination must be a private file:// URI")
+          }
+
+          val outputFile = File(uri.path ?: throw IOException("Invalid destination path"))
+          outputFile.parentFile?.mkdirs()
+
+          val headers = JSONObject(headersJson)
+          val requestBuilder = Request.Builder().url(streamUrl).get()
+          val keys = headers.keys()
+          while (keys.hasNext()) {
+            val key = keys.next()
+            requestBuilder.header(key, headers.getString(key))
+          }
+
+          val client = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+
+          client.newCall(requestBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+              val detail = response.body?.string()?.take(500) ?: ""
+              throw IOException("YouTube OkHttp HTTP ${response.code}: $detail")
+            }
+
+            val body = response.body ?: throw IOException("Empty HTTP response body")
+            val contentType = body.contentType()?.toString() ?: ""
+            val written = body.byteStream().use { input ->
+              FileOutputStream(outputFile).use { output ->
+                input.copyTo(output)
+              }
+            }
+
+            if (written <= 0L) throw IOException("OkHttp downloaded an empty file")
+
+            promise.resolve(JSONObject().apply {
+              put("status", response.code)
+              put("path", outputFile.absolutePath)
+              put("size", written)
+              put("contentType", contentType)
+            }.toString())
+          }
+        } catch (t: Throwable) {
+          promise.reject("E_YOUTUBE_DOWNLOAD", t.message ?: "Native YouTube download failed", t)
+        }
       }.start()
       Unit
     }

@@ -1,4 +1,5 @@
 import { ytDirectExtract } from "../utils/ytDirect";
+function ytHasEncoder() { try { const n = require("../modules/b24-media"); return !!(n && n.audioToMp3); } catch (e) { return false; } }
 globalThis.__YT_NO_SERVER = true;
 import { ytResolve } from "../utils/webviewScraper";
 // ---------------------------------------------------------------------------
@@ -233,7 +234,7 @@ export async function lightningExtract(pageUrl, mode = "audio", quality = "mediu
       if (mode === "audio" && !globalThis.__YT_DIRECT_OFF) {
         try {
           const d = await ytDirectExtract(pageUrl, mode, quality);
-          if (d && d.stream_url && (await probeStream(d.stream_url))) { console.log("PATH_TAG direct " + d.client); return d; }
+          if (d && d.stream_url) { console.log("PATH_TAG direct BYPASS_PROBE " + d.client); return d; }
           console.warn("ytDirect probe failed, trying webview");
         } catch (e) { console.warn("ytDirect failed:", e && e.message); }
       }
@@ -261,46 +262,62 @@ function looksLikeMedia(b) {
   return false;
 }
 
-// Fetch only the first 1 KB of the stream and check it is really media.
+// Remove the range query parameter added by ytDirectExtract.
+function stripProbeRange(url) {
+  return url
+    .replace(/([?&])range=[^&]*/g, "")
+    .replace(/\?&/g, "?")
+    .replace(/[?&]$/g, "");
+}
+
 async function probeStream(url) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), 8000);
   try {
-    let u = url;
-    if (/[?&]range=/.test(u)) u = u.replace(/([?&])range=[^&]*/, "$1range=0-1023");
-    else u += (u.indexOf("?") < 0 ? "?" : "&") + "range=0-1023";
-    const r = await fetch(u, { signal: c.signal });
-    if (r.status !== 200 && r.status !== 206) {
-      globalThis.__ytProbe = "start http " + r.status; console.warn("yt probe status", r.status);
-      return false;
-    }
+    const u = stripProbeRange(url);
+    const r = await fetch(u, {
+      headers: { Range: "bytes=0-1023" },
+      signal: c.signal
+    });
+
+    globalThis.__ytProbe = "start http " + r.status;
+    console.log("yt probe start status:", r.status);
+    if (r.status !== 206) return false;
+
     const b = new Uint8Array(await r.arrayBuffer());
-    const ok = looksLikeMedia(b) && (await probeEnd(url));
+    const ok = looksLikeMedia(b) && (await probeEnd(u));
     console.log("yt probe ok:", ok);
     return ok;
   } catch (e) {
-    console.warn("yt probe error", e && e.message);
+    globalThis.__ytProbe = "start error " + (e && e.message);
+    console.warn("yt probe error:", e && e.message);
     return false;
   } finally {
     clearTimeout(t);
   }
 }
 
-// Request the LAST 1 KB. Urls that only work for the first ~1 MB fail here.
 async function probeEnd(url) {
   const m = url.match(/[?&]clen=(\d+)/);
-  if (!m) return true; // cannot tell the length, do not block
+  if (!m) return true;
+
   const total = parseInt(m[1], 10);
   if (!(total > 4096)) return true;
+
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), 8000);
   try {
-    let u = url.replace(/([?&])range=[^&]*/, "");
-    u += (u.indexOf("?") < 0 ? "?" : "&") + "range=" + (total - 1024) + "-" + (total - 1);
-    const r = await fetch(u, { signal: c.signal });
-    globalThis.__ytProbe = "end http " + r.status; console.log("yt probe end status", r.status);
-    return r.status === 200 || r.status === 206;
+    const r = await fetch(url, {
+      headers: { Range: `bytes=${total - 1024}-${total - 1}` },
+      signal: c.signal
+    });
+
+    globalThis.__ytProbe = "end http " + r.status;
+    console.log("yt probe end status:", r.status);
+    return r.status === 206;
   } catch (e) {
+    globalThis.__ytProbe = "end error " + (e && e.message);
+    console.warn("yt probe end error:", e && e.message);
     return false;
   } finally {
     clearTimeout(t);

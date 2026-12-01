@@ -423,7 +423,6 @@ export default function SearchScreen({ onTrackPress }) {
           try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
         },
       });
-      await downloadResumable.downloadAsync();
       if (isCancelled(key)) {
         try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
         return;
@@ -621,10 +620,62 @@ export default function SearchScreen({ onTrackPress }) {
     try {
       let localUri = FileSystem.documentDirectory + buildLibraryFilename(streamInfo.title || ytItem.title, ytItem.uploader, key, streamInfo.ext || option.ext);
 
+      let downloadResult;
+
+    if (option.mode === "audio") {
+      const controller = new AbortController();
+
+      registerControls(key, {
+        pause: () => {},
+        resume: () => {},
+        cancel: async () => {
+          try { controller.abort(); } catch {}
+          try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
+        },
+      });
+
+      downloadResult = await fetch(streamInfo.stream_url, {
+        headers: streamInfo.headers || {},
+        signal: controller.signal,
+      });
+
+      if (!downloadResult.ok) {
+        console.log("YT_FETCH_403_DIAG", JSON.stringify({
+          status: downloadResult.status,
+          type: downloadResult.type,
+          url: downloadResult.url,
+          headers: {
+            contentType: downloadResult.headers.get("content-type"),
+            contentLength: downloadResult.headers.get("content-length"),
+            server: downloadResult.headers.get("server"),
+          },
+        }));
+        throw new Error("YouTube Fetch failed: HTTP " + downloadResult.status);
+      }
+
+      const buffer = await downloadResult.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+
+      if (!bytes.length) {
+        throw new Error("YouTube Fetch returned an empty response");
+      }
+
+      if (isCancelled(key)) return;
+
+      const { fromByteArray } = require("base64-js");
+      const base64 = fromByteArray(bytes);
+
+      await FileSystem.writeAsStringAsync(localUri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+
+      setDownloadProgress(1);
+      updateProgress(key, 1);
+    } else {
       const downloadResumable = FileSystem.createDownloadResumable(
         streamInfo.stream_url,
         localUri,
-        {},
+        { headers: streamInfo.headers || {} },
         (progressEvent) => {
           const pct =
             progressEvent.totalBytesExpectedToWrite > 0
@@ -634,6 +685,7 @@ export default function SearchScreen({ onTrackPress }) {
           updateProgress(key, pct);
         }
       );
+
       registerControls(key, {
         pause: () => downloadResumable.pauseAsync().catch(() => {}),
         resume: () => downloadResumable.resumeAsync().catch(() => {}),
@@ -642,7 +694,30 @@ export default function SearchScreen({ onTrackPress }) {
           try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
         },
       });
-      await downloadResumable.downloadAsync();
+
+      downloadResult = await downloadResumable.downloadAsync();
+    }
+
+    const downloadedInfo = await FileSystem.getInfoAsync(localUri);
+
+      console.log("YOUTUBE_DIRECT_DOWNLOAD_DIAG", JSON.stringify({
+        status: downloadResult && downloadResult.status,
+        headers: downloadResult && downloadResult.headers,
+        uri: downloadResult && downloadResult.uri,
+        exists: downloadedInfo.exists,
+        size: downloadedInfo.size,
+        expectedBytes: streamInfo.bytes,
+        ext: streamInfo.ext,
+        client: streamInfo.client
+      }));
+
+      if (!downloadResult || downloadResult.status < 200 || downloadResult.status >= 300) {
+        throw new Error("YouTube HTTP download failed: " + (downloadResult?.status || "no response"));
+      }
+      if (!downloadedInfo.exists || !downloadedInfo.size) {
+        throw new Error("YouTube downloader created an empty file");
+      }
+
       if (isCancelled(key)) {
         try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
         return;

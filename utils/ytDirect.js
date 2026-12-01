@@ -78,8 +78,10 @@ export async function ytDirectExtract(urlOrId, mode = "audio", quality = "medium
       const d = j.videoDetails || {};
       let expires = 0;
       try { expires = Number(new URL(f.url).searchParams.get("expire")) || 0; } catch {}
+      const bytes = Number(f.contentLength) || 0;
+      const su = bytes ? f.url + (f.url.includes("?") ? "&" : "?") + "range=0-" + (bytes - 1) : f.url;
       return {
-        stream_url: f.url, title: d.title || id, ext: pick.ext,
+        stream_url: su, title: d.title || id, ext: pick.ext,
         mime: String(f.mimeType || "").split(";")[0],
         duration: Number(d.lengthSeconds) || 0, bytes: Number(f.contentLength) || 0,
         height: f.height || 0, client: c.name, headers: { "User-Agent": c.ua },
