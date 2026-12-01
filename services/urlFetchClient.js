@@ -1,3 +1,4 @@
+import { ytDirectExtract } from "../utils/ytDirect";
 globalThis.__YT_NO_SERVER = true;
 import { ytResolve } from "../utils/webviewScraper";
 // ---------------------------------------------------------------------------
@@ -229,6 +230,13 @@ async function serverExtract(pageUrl, mode = "audio", quality = "medium") {
 export async function lightningExtract(pageUrl, mode = "audio", quality = "medium") {
   if (/youtube\.com|youtu\.be/i.test(pageUrl)) {
     try {
+      if (mode === "audio" && !globalThis.__YT_DIRECT_OFF) {
+        try {
+          const d = await ytDirectExtract(pageUrl, mode, quality);
+          if (d && d.stream_url && (await probeStream(d.stream_url))) { console.log("PATH_TAG direct " + d.client); return d; }
+          console.warn("ytDirect probe failed, trying webview");
+        } catch (e) { console.warn("ytDirect failed:", e && e.message); }
+      }
       const r = await ytResolve(pageUrl, mode);
       if (r && r.stream_url) {
         if (await probeStream(r.stream_url)) { console.log("PATH_TAG webview"); return r; }
