@@ -23,7 +23,6 @@ import ArtScreen from "./screens/ArtScreen";
 import WeatherScreen from "./screens/WeatherScreen";
 import TriviaScreen from "./screens/TriviaScreen";
 import JokesScreen from "./screens/JokesScreen";
-import FoodScreen from "./screens/FoodScreen";
 import RecentScreen from "./screens/RecentScreen";
 import MostPlayedScreen from "./screens/MostPlayedScreen";
 import AIChatScreen from "./screens/AIChatScreen";
@@ -652,8 +651,6 @@ export default function App() {
     content = <TriviaScreen onBack={backFromDrawerScreen} />;
   } else if (false && activeDrawerScreen === "jokes") {
     content = <JokesScreen onBack={backFromDrawerScreen} />;
-  } else if (false && activeDrawerScreen === "food") {
-    content = <FoodScreen onBack={backFromDrawerScreen} />;
   } else if (activeDrawerScreen === "pasteUrl") {
     content = <PasteUrlScreen onTrackPress={playTrack} onBack={backFromDrawerScreen} />;
   } else if (activeDrawerScreen === "recent") {

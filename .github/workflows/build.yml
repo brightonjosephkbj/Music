@@ -76,7 +76,7 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi
           cargo install cargo-ndk --locked
           cd native/b24audio
-          cargo ndk -t armeabi-v7a -t arm64-v8a -o ../../modules/b24-media/android/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a -o ../../modules/b24-media/android/src/main/jniLibs build --release
           ls -l ../../modules/b24-media/android/src/main/jniLibs/arm64-v8a/libb24audio.so
 
       - name: Generate Android project
@@ -110,13 +110,13 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --stacktrace
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --stacktrace
 
       - name: Verify app code is in the APK
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           unzip -p "$APK" 'classes*.dex' | strings | grep -q 'com/anonymous/b24sound/MainApplication' || { echo "::error::MainApplication missing from APK (app Kotlin was not compiled)"; exit 1; }
-          echo "MainApplication found in APK"; for l in libthroth libb24audio; do unzip -l "$APK" | grep "lib/armeabi-v7a/$l.so" >/dev/null || { echo "::error::$l missing for armeabi-v7a"; exit 1; }; done
+          echo "MainApplication found in APK"; for l in libthroth libb24audio; do unzip -l "$APK" | grep "lib/arm64-v8a/$l.so" >/dev/null || { echo "::error::$l missing for arm64-v8a"; exit 1; }; done
 
       - name: Verify native libs in the APK
         run: |
@@ -166,7 +166,7 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi
           cargo install cargo-ndk --locked
           cd native/b24audio
-          cargo ndk -t armeabi-v7a -t arm64-v8a -o ../../modules/b24-media/android/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a -o ../../modules/b24-media/android/src/main/jniLibs build --release
           ls -l ../../modules/b24-media/android/src/main/jniLibs/arm64-v8a/libb24audio.so
 
       - name: Turn off self-updater for Amazon
@@ -294,7 +294,7 @@ jobs:
         run: |
           ./gradlew assembleRelease \
             -x lintVitalAnalyzeRelease \
-            -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
+            -PreactNativeArchitectures=arm64-v8a \
             --stacktrace
 
       - name: Gradle daemon diagnostics
@@ -348,7 +348,7 @@ jobs:
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           unzip -p "$APK" 'classes*.dex' | strings | grep -q 'com/anonymous/b24sound/MainApplication' || { echo "::error::MainApplication missing from APK (app Kotlin was not compiled)"; exit 1; }
-          echo "MainApplication found in APK"; for l in libthroth libb24audio; do unzip -l "$APK" | grep "lib/armeabi-v7a/$l.so" >/dev/null || { echo "::error::$l missing for armeabi-v7a"; exit 1; }; done
+          echo "MainApplication found in APK"; for l in libthroth libb24audio; do unzip -l "$APK" | grep "lib/arm64-v8a/$l.so" >/dev/null || { echo "::error::$l missing for arm64-v8a"; exit 1; }; done
 
       - name: Upload verified signed APK
         uses: actions/upload-artifact@v4

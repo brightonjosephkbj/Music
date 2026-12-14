@@ -56,7 +56,6 @@ const DRAWER_WIDTH = SCREEN_WIDTH * 0.78;
 const DRAWER_TILES = [
   { key: "weather", label: "Weather", accent: "#4ECDC4" },
   { key: "jokes", label: "Jokes", accent: "#FFA751" },
-  { key: "food", label: "Food", accent: "#FF6B6B" },
   { key: "art", label: "Art", accent: "#F7B2C4" },
   { key: "trivia", label: "Trivia", accent: "#FFD166" },
   { key: "news", label: "News", accent: "#6BCB77" },

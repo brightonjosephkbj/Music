@@ -54,12 +54,6 @@
       "expo-audio",
       "expo-video",
       [
-        "expo-camera",
-        {
-          "cameraPermission": "Allow this app to access your camera to scan food barcodes."
-        }
-      ],
-      [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Allow Obsidian to access your location to show local weather."
