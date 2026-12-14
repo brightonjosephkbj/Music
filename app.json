@@ -118,7 +118,8 @@
       "expo-secure-store",
       "./plugins/fire-features",
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      "./plugins/withCompressedDex"
     ],
     "runtimeVersion": "1.2.0",
     "updates": {
