@@ -1,3 +1,4 @@
+import { createDownload } from "../services/ytLocal/localDownload";
 import { friendlyError } from "../utils/friendlyError";
 import React, { useState, useEffect } from "react";
 import {
@@ -202,7 +203,7 @@ export default function PasteUrlScreen({ onTrackPress, onBack }) {
       const ext = mode === "audio" ? "mp3" : "mp4";
       let localUri = FileSystem.documentDirectory + buildLibraryFilename(result.title, result.artist, dlKey, ext);
 
-      const downloadResumable = FileSystem.createDownloadResumable(
+      const downloadResumable = createDownload(
         remoteUrl,
         localUri,
         {},
@@ -305,7 +306,7 @@ export default function PasteUrlScreen({ onTrackPress, onBack }) {
 
         let localUri = FileSystem.documentDirectory + buildLibraryFilename(track.title, track.artist, dlKey, streamInfo.ext || option.ext);
 
-        const downloadResumable = FileSystem.createDownloadResumable(
+        const downloadResumable = createDownload(
           streamInfo.stream_url,
           localUri,
           {},

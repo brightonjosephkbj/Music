@@ -1,3 +1,5 @@
+import { searchOnlineLocalFirst } from "../services/ytLocal/search";
+import { createDownload } from "../services/ytLocal/localDownload";
 import { friendlyError } from "../utils/friendlyError";
 import React, { useState, useEffect, useRef } from "react";
 import { Animated as RNAnimated } from "react-native";
@@ -307,7 +309,7 @@ export default function SearchScreen({ onTrackPress }) {
               return response.json();
             }
           ),
-          fetchWithTimeout(
+          searchOnlineLocalFirst(q, () => fetchWithTimeout(
             `${API_BASE}/api/downloads/remote/search?${params.toString()}`,
             { headers, signal: requestController.signal },
             SEARCH_TIMEOUT_MS,
@@ -315,7 +317,7 @@ export default function SearchScreen({ onTrackPress }) {
               if (!response.ok) throw new Error(`Server responded with status ${response.status}`);
               return response.json();
             }
-          ),
+          )),
         ]);
         if (requestId !== searchRequestId.current) return;
 
@@ -402,7 +404,7 @@ export default function SearchScreen({ onTrackPress }) {
     try {
       const localUri = FileSystem.documentDirectory + buildLibraryFilename(track.title, track.artist, key, "mp3");
 
-      const downloadResumable = FileSystem.createDownloadResumable(
+      const downloadResumable = createDownload(
         track.download_url,
         localUri,
         {},
@@ -621,7 +623,7 @@ export default function SearchScreen({ onTrackPress }) {
     try {
       let localUri = FileSystem.documentDirectory + buildLibraryFilename(streamInfo.title || ytItem.title, ytItem.uploader, key, streamInfo.ext || option.ext);
 
-      const downloadResumable = FileSystem.createDownloadResumable(
+      const downloadResumable = createDownload(
         streamInfo.stream_url,
         localUri,
         {},
@@ -642,10 +644,19 @@ export default function SearchScreen({ onTrackPress }) {
           try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
         },
       });
-      await downloadResumable.downloadAsync();
+      const dlRes = await downloadResumable.downloadAsync();
+      if (dlRes && dlRes.status >= 400) {
+        try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
+        throw new Error(`Download failed (HTTP ${dlRes.status})`);
+      }
       if (isCancelled(key)) {
         try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
         return;
+      }
+      const dlInfo = await FileSystem.getInfoAsync(localUri);
+      if (!dlInfo.exists || !dlInfo.size || dlInfo.size < 4096) {
+        try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
+        throw new Error("Download failed (file was empty)");
       }
       localUri = await finalizeDownload(localUri, option.mode);
       await saveDownloadToSharedStorage(localUri);
@@ -699,7 +710,7 @@ export default function SearchScreen({ onTrackPress }) {
 
       try {
         let localUri = FileSystem.documentDirectory + buildLibraryFilename(streamInfo.title || ytItem.title, ytItem.uploader, key, streamInfo.ext || option.ext);
-        const downloadResumable = FileSystem.createDownloadResumable(
+        const downloadResumable = createDownload(
           streamInfo.stream_url,
           localUri,
           {},
@@ -711,7 +722,11 @@ export default function SearchScreen({ onTrackPress }) {
             setDownloadProgress(pct);
           }
         );
-        await downloadResumable.downloadAsync();
+        const dlRes = await downloadResumable.downloadAsync();
+        if (dlRes && dlRes.status >= 400) {
+          try { await FileSystem.deleteAsync(localUri, { idempotent: true }); } catch {}
+          throw new Error(`Download failed (HTTP ${dlRes.status})`);
+        }
         localUri = await finalizeDownload(localUri, option.mode);
         await saveDownloadToSharedStorage(localUri);
 

@@ -30,6 +30,7 @@ import { markSharesSeen } from "../services/shareClient";
 import AnalogClock from "../components/AnalogClock";
 import ObsidianLogo from "../components/ObsidianLogo";
 import MoviesRow from "../components/MoviesRow";
+import LiveMatchesRow from "../components/home/HomeLiveMatches";
 import HomeBackground from "../components/home/HomeBackground";
 import AdSlot from "../src/AdSlot";
 import { useAdsEnabled } from "../src/adsConfig";
@@ -457,6 +458,7 @@ export default function HomeScreen({
         <ArtistsRow onTrackPress={onTrackPress} />
         <SimilarRow onTrackPress={onTrackPress} />
         <PodcastsRow onTrackPress={onTrackPress} />
+        <LiveMatchesRow />
         <MoviesRow />
 
         {/* ---------- Quick-access strip hinting at the Glass Drawer ---------- */}

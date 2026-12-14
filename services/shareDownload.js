@@ -1,3 +1,4 @@
+import { createDownload } from "./ytLocal/localDownload";
 // Gets a song that a friend shared: finds it, downloads it the same way the
 // Search screen does, and saves it with the SENDER'S title/artist/artwork.
 import * as FileSystem from "expo-file-system/legacy";
@@ -90,7 +91,7 @@ export async function getSharedSong(meta, opts = {}) {
 
   hooks && hooks.startDownload && hooks.startDownload(key, { title: meta.title });
   try {
-    const dl = FileSystem.createDownloadResumable(info.stream_url, localUri, {}, (p) => {
+    const dl = createDownload(info.stream_url, localUri, {}, (p) => {
       const pct = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;
       onStatus && onStatus("downloading", pct);
       hooks && hooks.updateProgress && hooks.updateProgress(key, pct);

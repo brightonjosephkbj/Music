@@ -1,3 +1,4 @@
+import { resolveAudio } from "./ytLocal/resolver";
 // ---------------------------------------------------------------------------
 // "Paste a URL" resolution, client-first: try to find a direct playable
 // media URL by scraping the page's raw HTML ourselves - a plain fetch() run
@@ -216,10 +217,20 @@ export async function searchYoutubeMatch(query) {
 // caller downloads straight from stream_url, which points at Lightning's own
 // /media/<job_id> route. Note: this is a *preview* - it doesn't persist
 // anything server-side. Use remoteFetch() above to actually store a copy.
-export async function lightningExtract(pageUrl, mode = "audio", quality = "medium") {
+async function lightningExtractServer(pageUrl, mode = "audio", quality = "medium") {
   const params = new URLSearchParams({ url: pageUrl, mode, quality });
   const res = await fetch(`${API_BASE}/api/downloads/remote/stream-info?${params.toString()}`, { headers: await authedHeaders() });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || `Server responded ${res.status}`);
   return data.data;
+}
+
+// ---- on-device YouTube audio (services/ytLocal), server as fallback ----
+export async function lightningExtract(pageUrl, mode = "audio", quality = "medium") {
+  if (mode !== "audio") return lightningExtractServer(pageUrl, mode, quality);
+  const r = await resolveAudio(pageUrl, lightningExtractServer, quality);
+  try {
+    require("react-native").ToastAndroid.show(r && r.local ? "ytLocal: phone" : "ytLocal: server", 0);
+  } catch (e) {}
+  return r;
 }
