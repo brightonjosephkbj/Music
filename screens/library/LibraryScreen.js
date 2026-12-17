@@ -1,3 +1,4 @@
+import SponsoredPill from "../../components/SponsoredPill";
 import { getSharedSong as getSharedSongForGroup, shareKey as groupShareKey } from "../../services/shareDownload";
 import { syncGroupPlaylistTracks } from "../../services/groupPlaylistSync";
 import { friendlyError } from "../../utils/friendlyError";
@@ -1789,6 +1790,7 @@ export default function LibraryScreen({ onMostPlayedPress, onTrackPress, onSearc
           })}
         </ScrollView>
       )}
+      {!selectedPlaylist && !selectedGroupPlaylist && <SponsoredPill style={{ marginLeft: 16, marginVertical: 8 }} />}
 
 
       {detailMode ? (

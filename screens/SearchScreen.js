@@ -1,3 +1,4 @@
+import SponsoredPill from "../components/SponsoredPill";
 import { searchOnlineLocalFirst } from "../services/ytLocal/search";
 import { createDownload } from "../services/ytLocal/localDownload";
 import { friendlyError } from "../utils/friendlyError";
@@ -972,6 +973,7 @@ export default function SearchScreen({ onTrackPress, onPasteLinkPress }) {
       
       <ScrollView onScroll={(e) => reportScrollY(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Search</Text>
+        <SponsoredPill style={{ marginBottom: 10 }} />
 
         <View style={styles.inputRow}>
           <TextInput

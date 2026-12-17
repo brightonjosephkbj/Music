@@ -1,3 +1,4 @@
+import SponsoredPill from "../SponsoredPill";
 import { useNextMatch } from "../../services/footballApi";
 import FootballPlayer from "../tv/FootballPlayer";
 import React, { useEffect, useRef, useState } from "react";
@@ -200,6 +201,7 @@ function HeroCardBase({ slides = [], onMoviePress, matchSlide }) {
             </TouchableOpacity>
           ))}
         </ScrollView>
+        <SponsoredPill style={{ position: "absolute", top: 12, right: 12 }} />
         {count > 1 && (
           <View style={styles.dots}>
             {items.map((s, i) => <View key={s.key} style={[styles.dot, i === index && styles.dotOn]} />)}
