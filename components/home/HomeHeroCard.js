@@ -201,7 +201,7 @@ function HeroCardBase({ slides = [], onMoviePress, matchSlide }) {
             </TouchableOpacity>
           ))}
         </ScrollView>
-        <SponsoredPill style={{ position: "absolute", top: 12, right: 12 }} />
+        <SponsoredPill style={{ position: "absolute", top: 10, alignSelf: "center" }} />
         {count > 1 && (
           <View style={styles.dots}>
             {items.map((s, i) => <View key={s.key} style={[styles.dot, i === index && styles.dotOn]} />)}
