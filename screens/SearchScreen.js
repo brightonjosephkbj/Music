@@ -39,20 +39,26 @@ import { resolveMusicTrack } from "../components/tv/musicActions";
 
 const API_BASE = "https://gateway-b0tx.onrender.com";
 const SEARCH_TIMEOUT_MS = 20000;
-const JET_BLACK = "#0E0B14";
-const ORCHID = "#8B3DFF";
-const GLASS_BG = "rgba(24,19,34,0.75)";
-const GLASS_BORDER = "rgba(139,61,255,0.25)";
-const TEXT_PRIMARY = "#F4F0FA";
-const TEXT_SECONDARY = "#9A90AD";
-const ACCENT = "#8B3DFF";
-const ACCENT_ON = "#FFFFFF";
+const JET_BLACK = "#0D0E10";
+const ORCHID = "#D97757";
+const GLASS_BG = "rgba(25,26,29,0.92)";
+const GLASS_BORDER = "rgba(255,255,255,0.10)";
+const TEXT_PRIMARY = "#F1EFEA";
+const TEXT_SECONDARY = "#999A9D";
+const ACCENT = "#D97757";
+const ACCENT_ON = "#0D0E10";
 
 const SOURCES = [
   { key: "online", label: "Online" },
   { key: "soundcloud", label: "SoundCloud" },
   { key: "youtube", label: "YouTube" },
   { key: "both", label: "Both" },
+];
+
+const TRENDING = [
+  { label: "Afrobeats hits", q: "afrobeats hits" },
+  { label: "Amapiano mix", q: "amapiano mix" },
+  { label: "Slowed and reverb", q: "slowed and reverb" },
 ];
 
 function formatDuration(sec) {
@@ -153,7 +159,7 @@ function categoryLabel(key) {
   return CATEGORY_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
 }
 
-export default function SearchScreen({ onTrackPress }) {
+export default function SearchScreen({ onTrackPress, onPasteLinkPress }) {
   const { startDownload, updateProgress, finishDownload, registerControls, isCancelled } = useDownloads();
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("online");
@@ -299,7 +305,11 @@ export default function SearchScreen({ onTrackPress }) {
         const headers = await authedHeaders();
         if (requestId !== searchRequestId.current) return;
 
-        const [libraryRes, ytRes] = await Promise.allSettled([
+        const withCap = (pr, ms) => Promise.race([
+          pr,
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms)),
+        ]);
+        const [libraryRes, ytRes, scRes] = await Promise.allSettled([
           fetchWithTimeout(
             `${API_BASE}/api/apicache/api/music/search?${params.toString()}`,
             { headers, signal: requestController.signal },
@@ -318,6 +328,7 @@ export default function SearchScreen({ onTrackPress }) {
               return response.json();
             }
           )),
+          withCap(musicSearchThroth(q), 12000),
         ]);
         if (requestId !== searchRequestId.current) return;
 
@@ -347,13 +358,24 @@ export default function SearchScreen({ onTrackPress }) {
           failures.push(ytRes.status === "rejected" ? ytRes.reason : new Error(ytRes.value?.error || "Remote search returned an invalid response"));
         }
 
-        setScResults([]);
-        if (failures.length === 2) {
+        let scList = [];
+        const extraFails = [];
+        if (scRes.status === "fulfilled") {
+          scList = cleanTracks(scRes.value);
+        } else {
+          extraFails.push("SoundCloud");
+        }
+        setScResults(scList);
+        const got = catList.length + ytList.length + scList.length;
+        if (failures.length === 2 && got === 0) {
           setError(friendlyError(failures[0], "Search failed"));
         } else if (failures.length === 1) {
           setError("Some search sources are unavailable. Showing results from the sources that responded.");
         }
-        syncDownloadedIds(catList, ytList, []);
+        if (extraFails.length) {
+          setThrothBothNote(`${extraFails.join(" and ")} search unavailable, showing the rest.`);
+        }
+        syncDownloadedIds(catList, ytList, scList);
       }
     } catch (err) {
       if (requestId === searchRequestId.current) {
@@ -951,22 +973,13 @@ export default function SearchScreen({ onTrackPress }) {
       <ScrollView onScroll={(e) => reportScrollY(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Search</Text>
 
-        {/* Source Selector */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={chipStyles.row} contentContainerStyle={chipStyles.rowContent}>
-          {SOURCES.map((s) => (
-            <TouchableOpacity key={s.key} onPress={() => setSource(s.key)} style={[chipStyles.chip, source === s.key && chipStyles.chipOn]}>
-              <Text style={[chipStyles.chipText, source === s.key && chipStyles.chipTextOn]}>{s.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
         <View style={styles.inputRow}>
           <TextInput
             value={query}
             onChangeText={(t) => { setQuery(t); setShowSuggest(true); }}
             onBlur={() => setTimeout(() => setShowSuggest(false), 150)}
             onSubmitEditing={() => runSearch()}
-            placeholder="Search songs, artists..."
+            placeholder="Songs, artists, or paste a link"
             placeholderTextColor={TEXT_SECONDARY}
             returnKeyType="search"
             style={styles.input}
@@ -1019,6 +1032,22 @@ export default function SearchScreen({ onTrackPress }) {
 
         {!searched && !loading && (
           <View>
+            {!!onPasteLinkPress && (
+              <TouchableOpacity
+                onPress={onPasteLinkPress}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Paste a link to download"
+                style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 24, padding: 12, borderRadius: 14, backgroundColor: "rgba(217,119,87,0.14)", borderWidth: 1, borderColor: ORCHID }}
+              >
+                <Ionicons name="link-outline" size={22} color={ORCHID} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: TEXT_PRIMARY, fontSize: 14, fontWeight: "600" }}>Got a link?</Text>
+                  <Text style={{ color: TEXT_SECONDARY, fontSize: 12, marginTop: 2 }}>YouTube, Spotify, or a playlist</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={TEXT_SECONDARY} />
+              </TouchableOpacity>
+            )}
             {recents.length > 0 && (
               <View style={{ marginTop: 28 }}>
                 <View style={styles.sectionHeaderRow}>
@@ -1032,6 +1061,24 @@ export default function SearchScreen({ onTrackPress }) {
                     <TouchableOpacity key={r} style={styles.recentChip} onPress={() => runSearch(r)}>
                       <Ionicons name="time-outline" size={14} color={TEXT_SECONDARY} />
                       <Text numberOfLines={1} style={styles.recentText}>{r}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
+            {TRENDING.length > 0 && (
+              <View style={{ marginTop: 28 }}>
+                <Text style={styles.sectionTitle}>Trending now</Text>
+                <View style={{ backgroundColor: GLASS_BG, borderRadius: 12, paddingHorizontal: 12, borderWidth: 1, borderColor: GLASS_BORDER }}>
+                  {TRENDING.map((t, i) => (
+                    <TouchableOpacity
+                      key={t.q}
+                      onPress={() => runSearch(t.q)}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: GLASS_BORDER }}
+                    >
+                      <Text style={{ width: 16, color: ORCHID, fontWeight: "700", fontSize: 14 }}>{i + 1}</Text>
+                      <Text style={{ flex: 1, color: TEXT_PRIMARY, fontSize: 14 }}>{t.label}</Text>
+                      <Ionicons name="trending-up" size={16} color={TEXT_SECONDARY} />
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -1055,8 +1102,64 @@ export default function SearchScreen({ onTrackPress }) {
           </View>
         )}
 
+        {(() => {
+          const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+          const norm = (t) => (t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          const rank = (title, who, dur, idx) => {
+            const t = ((title || "") + " " + (who || "")).toLowerCase();
+            let sc = words.length ? words.filter((w) => t.includes(w)).length / words.length : 0;
+            if (dur && dur > 12 * 60) sc -= 0.6;
+            return sc - idx * 0.002;
+          };
+          const all = [];
+          scResults.forEach((it, i) => all.push({ kind: "sc", it, s: 2 + rank(it.title, it.artist || it.uploader || it.user, it.duration, i) }));
+          ytResults.forEach((it, i) => {
+            if (classifyVideo(it) !== "movie") all.push({ kind: "yt", it, s: 2 + rank(it.title, it.uploader, it.duration, i) });
+          });
+          categoryEntries.forEach(([, items]) => items.forEach((it, i) => all.push({ kind: "lib", it, s: rank(it.title, it.artist, it.duration, i) })));
+          all.sort((a, b) => b.s - a.s);
+          const seen = new Set();
+          const list = all.filter((x) => {
+            const k = norm(x.it.title);
+            if (!k) return true;
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          if (list.length === 0) return null;
+          return (
+            <View style={{ marginTop: 20 }}>
+              <Text style={styles.sectionTitle}>Results</Text>
+              {selectedIds.size > 0 && (
+                <View style={styles.batchBar}>
+                  {batchRunning ? (
+                    <>
+                      <ActivityIndicator color={ORCHID} size="small" />
+                      <Text style={styles.batchBarText}>
+                        Downloading {batchProgress.current}/{batchProgress.total}...
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.batchBarText}>{selectedIds.size} selected</Text>
+                      <TouchableOpacity onPress={openBatchQualitySheet} style={styles.batchButton}>
+                        <Text style={styles.batchButtonText}>Download Selected</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+              )}
+              {list.map((x, i) => (
+                <React.Fragment key={x.kind + "-" + (x.it.id || x.it.url || i)}>
+                  {x.kind === "yt" ? renderYoutubeRow(x.it) : x.kind === "sc" ? renderSoundCloudRow(x.it) : renderRow(x.it, i)}
+                </React.Fragment>
+              ))}
+            </View>
+          );
+        })()}
+
         {/* SoundCloud Results */}
-        {scResults.length > 0 && (
+        {false && scResults.length > 0 && (
           <View style={{ marginTop: 20 }}>
             <Text style={styles.sectionTitle}>SoundCloud Results</Text>
             {scResults.map(renderSoundCloudRow)}
@@ -1064,9 +1167,9 @@ export default function SearchScreen({ onTrackPress }) {
         )}
 
         {/* YouTube Results */}
-        {ytResults.length > 0 && (
+        {false && ytResults.length > 0 && (
           <View style={{ marginTop: 20 }}>
-            {source === "both" && <Text style={styles.sectionTitle}>YouTube Results</Text>}
+            {(scResults.length > 0 || categoryEntries.length > 0) && <Text style={styles.sectionTitle}>YouTube Results</Text>}
             {selectedIds.size > 0 && (
               <View style={styles.batchBar}>
                 {batchRunning ? (
@@ -1121,7 +1224,7 @@ export default function SearchScreen({ onTrackPress }) {
           </View>
         )}
 
-        {categoryEntries.map(([cat, items]) => (
+        {false && categoryEntries.map(([cat, items]) => (
           <View key={cat} style={{ marginTop: 20 }}>
             <Text style={styles.sectionTitle}>{categoryLabel(cat)}</Text>
             {items.map(renderRow)}

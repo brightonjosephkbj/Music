@@ -1,4 +1,5 @@
 import { createDownload } from "./ytLocal/localDownload";
+import { searchYoutubeLocal } from "./ytLocal/search";
 // Gets a song that a friend shared: finds it, downloads it the same way the
 // Search screen does, and saves it with the SENDER'S title/artist/artwork.
 import * as FileSystem from "expo-file-system/legacy";
@@ -45,6 +46,10 @@ function score(item, meta) {
 
 async function searchBestMatch(meta) {
   const q = (meta.title + " " + (meta.artist || "")).trim();
+  try {
+    const lr = await searchYoutubeLocal(q, 20);
+    if (lr.items.length) return lr.items.map((it) => ({ it, s: score(it, meta) })).sort((a, b) => b.s - a.s)[0].it;
+  } catch (e) {}
   const params = new URLSearchParams({ q });
   const headers = await authedHeaders();
   const res = await fetchWithTimeout(

@@ -6,7 +6,7 @@ import { getPlaylists, getDownloads } from "../../data/libraryStorage";
 import { memoGet, memoSet } from "../../utils/memoCache";
 
 const GAP = 10;
-const TILE_W = (Dimensions.get("window").width - 40 - GAP) / 2;
+const TILE_W = (Dimensions.get("window").width - 32 - GAP) / 2;
 const PLAYS_KEY = "b24_playlist_plays_v1";
 const MAX_TILES = 6;
 const PINNED = /^(favou?rites?|liked songs)$/i;
@@ -89,13 +89,13 @@ export default function PlaylistGrid({ onTrackPress }) {
             activeOpacity={0.85}
           >
             {p.art ? (
-              <Image source={{ uri: p.art }} style={styles.art} />
+              <Image resizeMethod="resize" fadeDuration={0} source={{ uri: p.art }} style={styles.art} />
             ) : (
               <View style={[styles.art, styles.artFallback]}>
                 <Ionicons
                   name={PINNED.test(p.name || "") ? "heart" : "albums"}
                   size={22}
-                  color="#C89BFF"
+                  color="#999A9D"
                 />
               </View>
             )}
@@ -111,7 +111,7 @@ export default function PlaylistGrid({ onTrackPress }) {
 
 const styles = StyleSheet.create({
   section: { marginBottom: 20 },
-  title: { color: "#fff", fontSize: 15, fontWeight: "700", marginBottom: 10 },
+  title: { color: "#F1EFEA", fontSize: 15, fontWeight: "700", marginBottom: 10 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
   tile: {
     width: TILE_W,
@@ -120,11 +120,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 12,
     overflow: "hidden",
-    backgroundColor: "rgba(255,255,255,0.09)",
+    backgroundColor: "#191A1D",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderColor: "#292A2D",
   },
-  art: { width: 56, height: 56, backgroundColor: "rgba(255,255,255,0.08)" },
+  art: { width: 56, height: 56, backgroundColor: "#292A2D" },
   artFallback: { alignItems: "center", justifyContent: "center" },
-  name: { flex: 1, color: "#F5F3FA", fontSize: 13, fontWeight: "700", paddingHorizontal: 10 },
+  name: { flex: 1, color: "#F1EFEA", fontSize: 13, fontWeight: "700", paddingHorizontal: 10 },
 });

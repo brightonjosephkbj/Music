@@ -24,7 +24,7 @@ function ArtistCard({ artist, tracks, fallbackArt, onPress }) {
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.85}>
       {uri ? (
-        <Image source={{ uri }} style={styles.photo} />
+        <Image resizeMethod="resize" fadeDuration={0} source={{ uri }} style={styles.photo} />
       ) : (
         <View style={[styles.photo, styles.photoFallback]}>
           <Ionicons name="person" size={34} color="#C89BFF" />

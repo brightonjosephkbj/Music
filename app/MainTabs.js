@@ -34,7 +34,10 @@ export default function MainTabs({
   const libraryEl = useMemo(() => (
     <LibraryScreen onTrackPress={playTrack} onSearchPress={goSearch} onMostPlayedPress={onMostPlayedPress} />
   ), [playTrack, goSearch, onMostPlayedPress]);
-  const searchEl = useMemo(() => <SearchScreen onTrackPress={playTrack} />, [playTrack]);
+  const goRef = React.useRef(goToDrawerScreen);
+  goRef.current = goToDrawerScreen;
+  const onPasteLink = useCallback(() => goRef.current("pasteUrl"), []);
+  const searchEl = useMemo(() => <SearchScreen onTrackPress={playTrack} onPasteLinkPress={onPasteLink} />, [playTrack, onPasteLink]);
   const downloadsEl = useMemo(() => (
     <LibraryScreen section="Downloads" onTrackPress={playTrack} onSearchPress={goSearch} onMostPlayedPress={onMostPlayedPress} />
   ), [playTrack, goSearch, onMostPlayedPress]);
@@ -78,10 +81,13 @@ export default function MainTabs({
       })}
     >
       <Tab.Screen name="Home">
-        {() => (
+        {({ navigation }) => (
           <HomeScreen
             onTrackPress={playTrack}
             onDrawerTilePress={goToDrawerScreen}
+            onMusicPress={() => navigation.navigate("Library")}
+            onMoviesPress={() => navigation.navigate("TV")}
+            onDownloadsPress={() => navigation.navigate("Downloads")}
             onSearchPress={onSearchPress}
             onPasteLinkPress={() => goToDrawerScreen("pasteUrl")}
             onRecentPress={() => goToDrawerScreen("recent")}

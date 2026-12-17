@@ -1,4 +1,8 @@
 import { friendlyError } from "../utils/friendlyError";
+import { LinearGradient } from "expo-linear-gradient";
+import { useTheme } from "../themes/ThemeContext";
+import ThemePicker from "../themes/ThemePicker";
+import useArtworkAccent from "../hooks/useArtworkAccent";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   View,
@@ -44,7 +48,7 @@ let SAVED_RATE = 1;
 const BARS = 56;
 
 // Bone paper + ink + signal orange. No shadows, no elevation.
-const C = {
+const C_DEFAULT = {
   bg: "#F2EFE8",
   ink: "#16140F",
   muted: "#6B665C",
@@ -54,6 +58,86 @@ const C = {
   accentText: "#B8341A",
   bar: "#CFC9BB",
 };
+
+
+const GRAD_END = { crimson: "#2A0C14", aurora: "#1A1446" };
+
+const EXTRA = {
+  midnight: { playFill: true, playGlow: 1 },
+  arctic:   { playFill: true, playGlow: 0 },
+  crimson:  { playFill: true, playGlow: 0.6 },
+  aurora:   { playFill: true, playGlow: 1 },
+  ambient:  { playFill: true, playGlow: 1 },
+  frosted:  { playFill: true, playGlow: 1, progress: "slider", card: true },
+};
+
+const STRUCT = {
+  midnight: { coverRadius: 30, coverGlow: 1, barW: 3, barR: 2, titleSize: 28, titleWeight: "800" },
+  arctic:   { coverRadius: 12, coverGlow: 0, barW: 2, barR: 1, titleSize: 24, titleWeight: "600" },
+  crimson:  { coverRadius: 4,  coverGlow: 0.6, barW: 4, barR: 0, titleSize: 27, titleWeight: "900" },
+  aurora:   { coverRadius: 36, coverGlow: 1, barW: 3, barR: 2, titleSize: 27, titleWeight: "700" },
+  ambient:  { coverRadius: 26, coverGlow: 1, barW: 3, barR: 2, titleSize: 28, titleWeight: "800" },
+  frosted:  { coverRadius: 30, coverGlow: 1, barW: 3, barR: 2, titleSize: 28, titleWeight: "800" },
+  bone:     { coverRadius: 20, coverGlow: 0, barW: 3, barR: 2, titleSize: 26, titleWeight: "800" },
+};
+
+function buildC(theme, art) {
+  const c = { ...theme, ...(STRUCT[theme.id] || STRUCT.bone), ...(EXTRA[theme.id] || {}) };
+  if (theme.bgMode === "artwork" && art) {
+    c.accent = art.solid;
+    c.accentText = art.solid;
+    c.waveFrom = art.solid;
+    c.waveTo = art.glow;
+    c.wash = art.tint;
+  }
+  if (theme.bgMode === "gradient") c.gradEnd = GRAD_END[theme.id];
+  return c;
+}
+
+// Blend two #rrggbb colours; anything else (hsl etc.) just returns the first.
+function mixColor(a, b, t) {
+  const p = (h) => (/^#[0-9a-f]{6}$/i.test(h || "") ? parseInt(h.slice(1), 16) : null);
+  const x = p(a), y = p(b);
+  if (x === null || y === null) return a;
+  const ch = (s) => Math.round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t);
+  return "#" + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+}
+
+function FadeLine({ text, active, scrollY, viewH, color, activeColor, shadow, onY }) {
+  const [box, setBox] = useState(null);
+  const F = Math.min(70, viewH * 0.2);
+  let opacity = 0;
+  if (box) {
+    const fade = scrollY.interpolate({
+      inputRange: [box.y - viewH, box.y - viewH + F, box.y + box.h - F, box.y + box.h],
+      outputRange: [0, 1, 1, 0],
+      extrapolate: "clamp",
+    });
+    opacity = Animated.multiply(fade, active ? 1 : 0.6);
+  }
+  return (
+    <Animated.Text
+      onLayout={(e) => {
+        const { y, height } = e.nativeEvent.layout;
+        onY(y);
+        setBox((b) => (b && b.y === y && b.h === height ? b : { y, h: height }));
+      }}
+      style={{
+        color: active ? activeColor : color,
+        fontSize: active ? 21 : 16,
+        fontWeight: active ? "800" : "600",
+        textAlign: "center",
+        marginVertical: 7,
+        opacity,
+        textShadowColor: shadow ? "rgba(0,0,0,0.38)" : "transparent",
+        textShadowRadius: shadow ? 8 : 0,
+        textShadowOffset: { width: 0, height: 1 },
+      }}
+    >
+      {text}
+    </Animated.Text>
+  );
+}
 
 function formatTime(sec) {
   if (!sec && sec !== 0) return "0:00";
@@ -100,6 +184,26 @@ export default function PlayerCard({
   onRemoveQueueItem,
   onClearQueue,
 }) {
+  const { theme } = useTheme();
+  const art = useArtworkAccent(theme.bgMode === "artwork" ? track?.artwork : null, null);
+  const C = useMemo(() => buildC(theme, art), [theme, art]);
+  const styles = useMemo(() => makeStyles(C), [C]);
+  const [themePickerOpen, setThemePickerOpen] = useState(false);
+  const [showLyricsCover, setShowLyricsCover] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState({ top: 300, left: 100 });
+  const menuBtnRef = useRef(null);
+  const openMenu = () => {
+    if (menuBtnRef.current && menuBtnRef.current.measureInWindow) {
+      menuBtnRef.current.measureInWindow((x, y, w) => {
+        setMenuPos({ top: Math.max(40, y - 216), left: Math.max(8, x + w - 230) });
+        setMenuOpen(true);
+      });
+    } else setMenuOpen(true);
+  };
+  const coverScrollRef = useRef(null);
+  const coverLineYs = useRef({});
+  const coverScrollY = useRef(new Animated.Value(0)).current;
   const [equalizerVisible, setEqualizerVisible] = useState(false);
   const [eqLabel, setEqLabel] = useState("");
   useEffect(() => {
@@ -345,6 +449,21 @@ export default function PlayerCard({
 
   const currentLineIndex = hasSynced ? activeLyricIndex(lyrics, engine?.position || 0) : -1;
   const currentLine = currentLineIndex >= 0 ? lyrics[currentLineIndex]?.text : null;
+
+  useEffect(() => {
+    setShowLyricsCover(false);
+    coverLineYs.current = {};
+  }, [track?.id, track?.url, track?.title]);
+
+  useEffect(() => {
+    coverScrollY.setValue(0);
+  }, [showLyricsCover, track?.id, track?.title]);
+
+  useEffect(() => {
+    if (!showLyricsCover || currentLineIndex < 0 || !coverScrollRef.current) return;
+    const y = coverLineYs.current[currentLineIndex];
+    if (typeof y === "number") coverScrollRef.current.scrollTo({ y: Math.max(0, y - 120), animated: true });
+  }, [currentLineIndex, showLyricsCover]);
 
   // Estimate word timing between consecutive line timestamps.
   // True word synchronization requires word-level timestamps from the source.
@@ -698,6 +817,16 @@ export default function PlayerCard({
   return (
     <>
     <Animated.View style={[styles.root, { opacity: entranceOpacity, transform: [{ translateY: Animated.add(dragY, entranceY) }] }]}>
+      {C.bgMode === "artwork" && !!track?.artwork && (
+        <>
+          <Image pointerEvents="none" source={{ uri: track.artwork }} blurRadius={14} style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.35 }] }]} />
+          <LinearGradient pointerEvents="none" colors={["rgba(5,7,14,0.15)", "rgba(5,7,14,0.45)", "rgba(5,7,14,0.78)"]} style={StyleSheet.absoluteFill} />
+          <LinearGradient pointerEvents="none" colors={[C.wash || "rgba(155,123,255,0.28)", "transparent"]} start={{ x: 0.5, y: 1 }} end={{ x: 0.5, y: 0.4 }} style={StyleSheet.absoluteFill} />
+        </>
+      )}
+      {C.bgMode === "gradient" && !!C.gradEnd && (
+        <LinearGradient pointerEvents="none" colors={[C.bg, C.gradEnd]} style={StyleSheet.absoluteFill} />
+      )}
       {/* Top bar */}
       <View style={[styles.topBar, { paddingTop: topPad }]}>
         <TouchableOpacity
@@ -708,11 +837,14 @@ export default function PlayerCard({
           <Ionicons name="chevron-down" size={26} color={C.ink} />
         </TouchableOpacity>
         <View style={{ alignItems: "center" }}>
-          <Text style={styles.eyebrow}>Now playing</Text>
+          <Text onLongPress={() => setThemePickerOpen(true)} style={styles.eyebrow}>Now playing</Text>
           {!!posLabel && <Text style={styles.topSub}>{posLabel}</Text>}
         </View>
         <TouchableOpacity onPress={openShareSheet} style={styles.iconBtn} accessibilityLabel="Send to a friend">
           <Ionicons name="paper-plane-outline" size={22} color={C.ink} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => setThemePickerOpen(true)} style={styles.iconBtn} accessibilityLabel="Change theme">
+          <Ionicons name="color-palette-outline" size={22} color={C.ink} />
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setEqualizerVisible(true)}
@@ -729,6 +861,12 @@ export default function PlayerCard({
         pointerEvents={sheetOpen ? "none" : "auto"}
         {...pagePan.panHandlers}
       >
+        {C.card && (
+          <View
+            pointerEvents="none"
+            style={{ position: "absolute", top: 0, bottom: 0, left: 8, right: 8, borderRadius: 34, backgroundColor: "rgba(255,255,255,0.13)", borderWidth: 1, borderColor: "rgba(255,255,255,0.28)" }}
+          />
+        )}
         <View
           style={[styles.coverBox, {
             opacity: coverOpacity,
@@ -738,7 +876,43 @@ export default function PlayerCard({
         >
           {box.w > 0 &&
             (track?.artwork ? (
-              <Image source={{ uri: track.artwork }} style={{ width: coverSize, height: coverSize, borderRadius: 20 }} />
+              <TouchableOpacity activeOpacity={0.92} onPress={() => setShowLyricsCover((v) => !v)} accessibilityLabel="Toggle lyrics on cover">
+              {showLyricsCover ? (
+                <View style={{ width: coverSize, height: coverSize, borderRadius: C.coverRadius, overflow: "hidden" }}>
+                  {lyricsLoading ? (
+                    <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={C.accent} /></View>
+                  ) : lyrics.length === 0 ? (
+                    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 16 }}>
+                      <Text style={{ color: C.muted, fontSize: 15, textAlign: "center" }}>No lyrics found</Text>
+                    </View>
+                  ) : (
+                    <Animated.ScrollView
+                      ref={coverScrollRef}
+                      showsVerticalScrollIndicator={false}
+                      scrollEventThrottle={16}
+                      onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: coverScrollY } } }], { useNativeDriver: false })}
+                      contentContainerStyle={{ paddingVertical: coverSize * 0.38, paddingHorizontal: 12 }}
+                    >
+                      {lyrics.map((l, i) => (
+                        <FadeLine
+                          key={i}
+                          text={l.text}
+                          active={i === currentLineIndex}
+                          scrollY={coverScrollY}
+                          viewH={coverSize}
+                          color={C.ink}
+                          activeColor={C.accentText}
+                          shadow={!!C.isDark}
+                          onY={(y) => { coverLineYs.current[i] = y; }}
+                        />
+                      ))}
+                    </Animated.ScrollView>
+                  )}
+                </View>
+              ) : (
+                <Image source={{ uri: track.artwork }} style={{ width: coverSize, height: coverSize, borderRadius: C.coverRadius, backgroundColor: C.chip, shadowColor: C.accent, shadowOpacity: 0.9 * C.coverGlow, shadowRadius: 28, elevation: C.coverGlow ? 24 : 0 }} />
+              )}
+            </TouchableOpacity>
             ) : (
               <View style={[{ width: coverSize, height: coverSize, borderRadius: 20 }, styles.coverEmpty]}>
                 <Ionicons name="musical-notes" size={56} color={C.muted} />
@@ -783,7 +957,7 @@ export default function PlayerCard({
           )}
         </Animated.View>
 
-        {!!currentLine && (
+        {!!currentLine && !showLyricsCover && (
           <Text style={styles.lyricPeek} numberOfLines={1}>{currentLine}</Text>
         )}
 
@@ -794,11 +968,16 @@ export default function PlayerCard({
           hitSlop={{ top: 10, bottom: 10 }}
           {...seekPan.panHandlers}
         >
-          {bars.map((hgt, i) => {
+          {C.progress === "slider" ? (
+            <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: C.bar, justifyContent: "center" }}>
+              <Animated.View style={{ height: 4, borderRadius: 2, backgroundColor: C.accent, width: waveProgress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"], extrapolate: "clamp" }) }} />
+              <Animated.View style={{ position: "absolute", top: -6, width: 16, height: 16, borderRadius: 8, marginLeft: -8, backgroundColor: C.ink, borderWidth: 2, borderColor: C.accent, left: waveProgress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"], extrapolate: "clamp" }) }} />
+            </View>
+          ) : bars.map((hgt, i) => {
             const threshold = (i + 1) / BARS;
             const barColor = waveProgress.interpolate({
               inputRange: [Math.max(0, threshold - 0.018), threshold],
-              outputRange: [C.bar, C.accent],
+              outputRange: [C.bar, mixColor(C.waveFrom || C.accent, C.waveTo || C.accent, i / (BARS - 1))],
               extrapolate: "clamp",
             });
 
@@ -806,9 +985,9 @@ export default function PlayerCard({
               <Animated.View
                 key={i}
                 style={{
-                  width: 3,
+                  width: C.barW,
                   height: scrubbing ? hgt + 4 : hgt,
-                  borderRadius: 2,
+                  borderRadius: C.barR,
                   backgroundColor: barColor,
                 }}
               />
@@ -862,31 +1041,16 @@ export default function PlayerCard({
           <TouchableOpacity onPress={() => onNext && onNext()} style={styles.iconBtn} accessibilityLabel="Next">
             <Ionicons name="play-skip-forward" size={30} color={C.ink} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => goToPanel(0)} style={styles.iconBtn} accessibilityLabel="Up next">
-            <Ionicons name="list" size={23} color={C.ink} />
-          </TouchableOpacity>
+          <View ref={menuBtnRef} collapsable={false}>
+            <TouchableOpacity onPress={openMenu} style={styles.iconBtn} accessibilityLabel="More options">
+              <Ionicons name="caret-down-circle-outline" size={27} color={C.ink} />
+              {(!!sleepMinutes || playbackRate !== 1) && (
+                <View style={{ position: "absolute", top: 8, right: 8, width: 9, height: 9, borderRadius: 5, backgroundColor: C.accent }} />
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <View style={styles.actionRow}>
-          <TouchableOpacity onPress={() => goToPanel(1)} style={styles.actionBtn}>
-            <Ionicons name="text" size={18} color={C.ink} />
-            <Text style={styles.actionLabel}>Lyrics</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={cycleSleepTimer} style={styles.actionBtn}>
-            <Ionicons name={sleepMinutes ? "moon" : "moon-outline"} size={18} color={sleepMinutes ? C.accentText : C.ink} />
-            <Text style={[styles.actionLabel, sleepMinutes && { color: C.accentText }]}>
-              {sleepMinutes ? `${sleepMinutes}m` : "Sleep"}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={cycleSpeed} style={styles.actionBtn}>
-            <Ionicons name="speedometer-outline" size={18} color={playbackRate !== 1 ? C.accentText : C.ink} />
-            <Text style={[styles.actionLabel, playbackRate !== 1 && { color: C.accentText }]}>{playbackRate}x</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setShowConfig(true)} style={styles.actionBtn}>
-            <Ionicons name="options-outline" size={18} color={C.ink} />
-            <Text style={styles.actionLabel}>Audio</Text>
-          </TouchableOpacity>
-        </View>
       </Animated.View>
 
       {/* Up next / Lyrics / Related sheet */}
@@ -1156,6 +1320,28 @@ export default function PlayerCard({
         </TouchableOpacity>
       </Modal>
     </Animated.View>
+    <Modal visible={menuOpen} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setMenuOpen(false)}>
+      <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setMenuOpen(false)}>
+        <View
+          onStartShouldSetResponder={() => true}
+          style={{ position: "absolute", top: menuPos.top, left: menuPos.left, width: 230, borderRadius: 18, paddingVertical: 6, backgroundColor: C.isDark ? "rgba(30,30,36,0.98)" : "#FFFFFF", borderWidth: 1, borderColor: C.line, elevation: 12 }}
+        >
+          {[
+            { icon: "text", label: "Lyrics", value: "", on: false, press: () => { setMenuOpen(false); goToPanel(1); } },
+            { icon: sleepMinutes ? "moon" : "moon-outline", label: "Sleep timer", value: sleepMinutes ? `${sleepMinutes} min` : "Off", on: !!sleepMinutes, press: cycleSleepTimer },
+            { icon: "speedometer-outline", label: "Speed", value: `${playbackRate}x`, on: playbackRate !== 1, press: cycleSpeed },
+            { icon: "options-outline", label: "Audio", value: "", on: false, press: () => { setMenuOpen(false); setShowConfig(true); } },
+          ].map((r) => (
+            <TouchableOpacity key={r.label} onPress={r.press} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 13, paddingHorizontal: 16 }}>
+              <Ionicons name={r.icon} size={20} color={r.on ? C.accentText : C.ink} />
+              <Text style={{ color: C.ink, fontSize: 16, marginLeft: 14, flex: 1 }}>{r.label}</Text>
+              {!!r.value && <Text style={{ color: r.on ? C.accentText : C.muted, fontSize: 15, fontWeight: "700" }}>{r.value}</Text>}
+            </TouchableOpacity>
+          ))}
+        </View>
+      </TouchableOpacity>
+    </Modal>
+    <ThemePicker visible={themePickerOpen} onClose={() => setThemePickerOpen(false)} />
     <Modal
       visible={equalizerVisible}
       animationType="slide"
@@ -1212,7 +1398,7 @@ export default function PlayerCard({
 
 
 
-const styles = StyleSheet.create({
+const makeStyles = (C) => StyleSheet.create({
   root: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.bg },
 
   topBar: {
@@ -1230,7 +1416,7 @@ const styles = StyleSheet.create({
   coverEmpty: { justifyContent: "center", alignItems: "center", backgroundColor: C.chip },
 
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  trackTitle: { color: C.ink, fontSize: 26, fontWeight: "800", letterSpacing: -0.4 },
+  trackTitle: { color: C.ink, fontSize: C.titleSize, fontWeight: C.titleWeight, letterSpacing: -0.4 },
   trackArtist: { color: C.muted, fontSize: 15, marginTop: 3 },
   eqChip: { alignSelf: "flex-start", marginTop: 8, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: C.chip, borderWidth: 1, borderColor: C.line },
   eqChipTxt: { color: C.accentText, fontSize: 11, fontWeight: "700" },
@@ -1256,7 +1442,11 @@ const styles = StyleSheet.create({
     width: 76,
     height: 76,
     borderRadius: 38,
-    backgroundColor: C.ink,
+    backgroundColor: C.playFill ? C.accent : C.ink,
+    shadowColor: C.accent,
+    shadowOpacity: C.playGlow ? 0.9 * C.playGlow : 0,
+    shadowRadius: 22,
+    elevation: C.playGlow ? 22 : 0,
     justifyContent: "center",
     alignItems: "center",
   },

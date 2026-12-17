@@ -37,7 +37,7 @@ export default function HomeBackground() {
       {bg.type === "video" ? (
         <VideoBg key={bg.uri} uri={bg.uri} />
       ) : (
-        <Image source={{ uri: bg.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <Image resizeMethod="resize" fadeDuration={0} source={{ uri: bg.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
       )}
       <View
         style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(2,2,2,${bg.dim})` }]}

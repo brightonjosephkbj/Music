@@ -41,7 +41,7 @@ function CategoryCard({ label, palette, tracks, onTrackPress }) {
                 activeOpacity={0.85}
               >
                 <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
-                <Image source={track.artwork ? { uri: track.artwork } : undefined} style={styles.rowArt} />
+                <Image resizeMethod="resize" fadeDuration={0} source={track.artwork ? { uri: track.artwork } : undefined} style={styles.rowArt} />
                 <View style={styles.rowTextWrap}>
                   <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.textColor }]}>
                     {track.title}

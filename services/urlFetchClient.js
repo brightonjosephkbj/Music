@@ -1,4 +1,5 @@
 import { resolveAudio } from "./ytLocal/resolver";
+import { searchYoutubeLocal } from "./ytLocal/search";
 // ---------------------------------------------------------------------------
 // "Paste a URL" resolution, client-first: try to find a direct playable
 // media URL by scraping the page's raw HTML ourselves - a plain fetch() run
@@ -203,6 +204,15 @@ export async function fetchSpotifyPlaylist(pageUrl) {
 // Spotify track (which has no audio of its own here) to something actually
 // downloadable via the existing yt-dlp/Lightning pipeline.
 export async function searchYoutubeMatch(query) {
+  try {
+    const lr = await searchYoutubeLocal(query, 8);
+    const hit = lr.items.find((it) => !it.duration || it.duration < 20 * 60);
+    if (hit) return hit;
+  } catch (e) {}
+  return searchYoutubeMatchServer(query);
+}
+
+async function searchYoutubeMatchServer(query) {
   const params = new URLSearchParams({ q: query, limit: "1" });
   const res = await fetch(`${API_BASE}/api/downloads/remote/search?${params.toString()}`, { headers: await authedHeaders() });
   const data = await res.json().catch(() => ({}));
@@ -217,7 +227,7 @@ export async function searchYoutubeMatch(query) {
 // caller downloads straight from stream_url, which points at Lightning's own
 // /media/<job_id> route. Note: this is a *preview* - it doesn't persist
 // anything server-side. Use remoteFetch() above to actually store a copy.
-async function lightningExtractServer(pageUrl, mode = "audio", quality = "medium") {
+export async function lightningExtractServer(pageUrl, mode = "audio", quality = "medium") {
   const params = new URLSearchParams({ url: pageUrl, mode, quality });
   const res = await fetch(`${API_BASE}/api/downloads/remote/stream-info?${params.toString()}`, { headers: await authedHeaders() });
   const data = await res.json().catch(() => ({}));

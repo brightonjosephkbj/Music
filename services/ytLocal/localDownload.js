@@ -68,8 +68,18 @@ export function createDownload(url, localUri, options, onProgress, resumeData) {
     try {
       return await runChunked();
     } catch (e) {
-      try { require("react-native").Alert.alert("ytLocal chunk failed", String(e && e.message)); } catch (e2) {}
-      legacy = FileSystem.createDownloadResumable(url, localUri, options || {}, onProgress);
+      toast("ytLocal failed, using server");
+      let fallbackUrl = url;
+      const vid = videoIdFor(url);
+      if (vid) {
+        try {
+          const s = await require("../urlFetchClient").lightningExtractServer(
+            "https://www.youtube.com/watch?v=" + vid, "audio", "medium"
+          );
+          if (s && s.stream_url) fallbackUrl = s.stream_url;
+        } catch (e2) {}
+      }
+      legacy = FileSystem.createDownloadResumable(fallbackUrl, localUri, options || {}, onProgress);
       return legacy.downloadAsync();
     }
   }

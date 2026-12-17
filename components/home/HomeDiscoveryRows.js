@@ -10,20 +10,20 @@ import { API_BASE, gatewayHeaders } from "../../services/apiClient";
 // data and renders nothing (returns null) if it has nothing worth showing -
 // no empty-state clutter on a screen people scroll through quickly.
 // ---------------------------------------------------------------------------
-const CANDY_BLUE = "#B2D5E5";
-const GLASS_BG = "rgba(178,213,229,0.10)";
-const GLASS_BORDER = "rgba(178,213,229,0.28)";
+const CANDY_BLUE = "#999A9D";
+const GLASS_BG = "#191A1D";
+const GLASS_BORDER = "#292A2D";
 
 const styles = StyleSheet.create({
   section: { marginTop: 22 },
   sectionTitle: {
-    color: "#fff",
+    color: "#F1EFEA",
     fontSize: 15,
     fontWeight: "700",
     marginBottom: 10,
-    paddingHorizontal: 20,
+    paddingHorizontal: 0,
   },
-  row: { paddingHorizontal: 20, paddingRight: 8 },
+  row: { paddingHorizontal: 0, paddingRight: 8 },
   card: {
     width: 128,
     marginRight: 12,
@@ -37,19 +37,19 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 96,
     borderRadius: 10,
-    backgroundColor: "rgba(178,213,229,0.15)",
+    backgroundColor: "#292A2D",
     marginBottom: 8,
   },
   artFallback: { alignItems: "center", justifyContent: "center" },
-  cardTitle: { color: "#fff", fontSize: 13, fontWeight: "600" },
-  cardSubtitle: { color: "rgba(255,255,255,0.55)", fontSize: 11, marginTop: 2 },
+  cardTitle: { color: "#F1EFEA", fontSize: 13, fontWeight: "600" },
+  cardSubtitle: { color: "#999A9D", fontSize: 11, marginTop: 2 },
 });
 
 function Card({ art, fallbackIcon, title, subtitle, onPress }) {
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.85}>
       {art ? (
-        <Image source={{ uri: art }} style={styles.art} />
+        <Image resizeMethod="resize" fadeDuration={0} source={{ uri: art }} style={styles.art} />
       ) : (
         <View style={[styles.art, styles.artFallback]}>
           <Ionicons name={fallbackIcon || "musical-notes"} size={22} color={CANDY_BLUE} />
