@@ -6,8 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { SORT_LABELS } from "../../components/AllSongsSortSheet";
 import { smartShuffle } from "../../utils/smartShuffle";
 import { reportScrollY } from "../../utils/shellScroll";
-import AdSlot from "../../src/AdSlot";
-import { useAdsEnabled } from "../../src/adsConfig";
+import SponsoredPill from "../../components/SponsoredPill";
 
 const AS_ACTIVE_BG = "rgba(245,166,35,0.10)";
 const AS_ACTIVE_BORDER = "rgba(245,166,35,0.35)";
@@ -44,20 +43,19 @@ export default function LibraryAllSongsScreen({
   refreshing,
   onRefresh,
 }) {
-  const adsOn = useAdsEnabled();
   const listData = useMemo(() => {
-    if (!adsOn || searchQuery || !filteredSongs || filteredSongs.length < 8) return filteredSongs;
+    if (searchQuery || !filteredSongs || filteredSongs.length < 8) return filteredSongs;
     const out = [];
     filteredSongs.forEach((song, i) => {
       out.push(song);
-      if (i === 7 || (i > 7 && (i - 7) % 12 === 0)) out.push({ id: "ad-" + i, type: "ad" });
+      if ((i + 1) % 7 === 0 && i < filteredSongs.length - 1) out.push({ id: "ad-" + i, type: "ad" });
     });
     return out;
-  }, [filteredSongs, adsOn, searchQuery]);
+  }, [filteredSongs, searchQuery]);
 
   const renderRow = useCallback(
     ({ item }) => {
-      if (item.type === "ad") return <AdSlot placement="library" />;
+      if (item.type === "ad") return <SponsoredPill style={{ marginBottom: 10 }} />;
       const isActive = !!currentTrackId && item.id === currentTrackId;
       return (
         <TouchableOpacity
