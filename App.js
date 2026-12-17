@@ -57,7 +57,7 @@ import { fetchLyrics, activeLyricIndex } from "./services/lyricsClient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ScraperHost } from './utils/webviewScraper';
 import { ThemeProvider } from "./themes/ThemeContext";
-import { initializeStartIoSdk, StartIoBannerAd } from "react-native-start-io-sdk";
+import { initializeStartIoSdk } from "react-native-start-io-sdk";
 
 // Position updates re-render App several times a second. These keep the heavy
 // screens from re-rendering on every tick: memoized screens + callbacks whose
@@ -146,7 +146,7 @@ export default function App() {
   const [activeNav, setActiveNav] = useState("home");
   useOtaCheck();
   useEffect(() => {
-    initializeStartIoSdk({ androidAppId: "210265100", iOSAppId: "210265100", testAd: true });
+    initializeStartIoSdk({ androidAppId: "210265100", iOSAppId: "210265100", testAd: false });
   }, []);
   const [activeDrawerScreen, setActiveDrawerScreen] = useState(null); // e.g. "news"
   const [selectedShareFriend, setSelectedShareFriend] = useState(null); // friend for ShareThreadScreen
@@ -805,10 +805,6 @@ export default function App() {
           onDismiss={() => setUpdateInfo(null)}
         />
       )}
-
-      <View style={{ position: "absolute", top: 40, alignSelf: "center", zIndex: 999 }}>
-        <StartIoBannerAd />
-      </View>
 
       <StatusBar style="light" />
     </DownloadsProvider>

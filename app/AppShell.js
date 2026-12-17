@@ -7,6 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { VideoView } from "expo-video";
+import { StartIoBannerAd } from "react-native-start-io-sdk";
 import { useDownloads } from "../context/DownloadsContext";
 import { resumeAIPlaylists } from "../services/aiPlaylist";
 import useAppResume from "../hooks/useAppResume";
@@ -310,6 +311,15 @@ export default function AppShell({
         </View>
       ) : (
         <>
+          {!overlay && !kbVisible && !discTop && (
+            <View
+              style={{ position: "absolute", left: 0, right: 0, bottom: nowPlaying ? miniBottom + MINI_H + 6 : miniBottom, alignItems: "center" }}
+              pointerEvents="box-none"
+            >
+              <StartIoBannerAd />
+            </View>
+          )}
+
           {nowPlaying && (
             <View style={[styles.miniLayer, discTop ? { top: 0, bottom: 0, left: 0, right: 0 } : { bottom: miniBottom }]} pointerEvents="box-none">
               {/* Full mini bar */}
